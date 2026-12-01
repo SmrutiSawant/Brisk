@@ -21,34 +21,6 @@ npm start
 
 The first installation downloads Electron and its Chromium binaries (around 200 MB), so it may take a few minutes. Once everything is installed, you can launch the browser using `npm start`.
 
-## Running on Windows vs WSL
-
-Brisk is designed to run on Windows. Although it can also run through WSL, some Electron features behave differently because WSL uses WSLg to display Linux applications.
-
-A few issues you might encounter when running through WSL:
-
-| Issue | Reason |
-|---|---|
-| Window doesn't fill the screen properly | WSLg uses a virtual display instead of directly accessing your monitor |
-| Scrolling and dragging feel choppy | Hardware acceleration may not work correctly |
-| Window controls don't appear or respond | `titleBarOverlay` is a Windows-specific Electron feature |
-
-The application detects the operating system and uses the regular title bar on Linux to avoid some of these issues. However, running it directly on Windows gives you the intended experience.
-
-**Moving from WSL to Windows**
-
-If you've already installed dependencies through WSL, delete the existing `node_modules` folder before reinstalling. It contains Linux-specific binaries that won't work on Windows.
-
-Run the following commands in PowerShell:
-
-```powershell
-rmdir /s /q node_modules
-npm install
-npm start
-```
-
-Make sure Node.js is installed on Windows itself. A Node.js installation inside WSL cannot be used by PowerShell.
-
 ## Features
 
 ### Privacy and Tracking Protection
