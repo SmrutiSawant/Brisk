@@ -434,6 +434,7 @@ function createTab(url = homeUrl(), { activate = true, isPrivate = false } = {})
   const view = document.createElement('webview');
   view.setAttribute('src', url);
   view.setAttribute('allowpopups', '');
+  view.addEventListener('focus', closeAllPopovers);
 
   // Normal tabs share one session partition, so logins carry across tabs —
   // which is what people expect from a browser. A private tab gets its own
@@ -2713,6 +2714,36 @@ if (castBtnEl) {
 if (castPanelEl) {
   castPanelEl.addEventListener('click', (e) => e.stopPropagation());
 }
+
+function closeAllPopovers() {
+  closeEngineMenu();
+  closePrivacyPanel();
+  closeExtensionsPanel();
+  closeBookmarkPopup();
+  closeBookmarksPanel();
+  closeBookmarkContextMenu();
+  closeCastPanel();
+}
+
+// Clicking inside a <webview> or outside the app window steals focus from the
+// embedder without firing DOM click events in index.html.
+window.addEventListener('blur', closeAllPopovers);
+
+// Dismiss open popovers immediately on any pointerdown (left or right click)
+// outside the popovers and their toolbar trigger buttons.
+window.addEventListener('pointerdown', (e) => {
+  const interactive = [
+    engineMenu, engineBtn,
+    panelEl, shieldEl,
+    extPanelEl, extBtnEl,
+    bookmarkPopup, bookmarkBtn,
+    bookmarksPanelEl, bookmarksBtn,
+    bmContextMenu,
+    castPanelEl, castBtnEl,
+  ];
+  if (interactive.some((el) => el && el.contains(e.target))) return;
+  closeAllPopovers();
+}, true);
 
 // --- Bridges from the main process ---
 if (API.hasTitleBarOverlay) {

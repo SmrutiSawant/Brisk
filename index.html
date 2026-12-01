@@ -42,12 +42,22 @@
     --tab-active:     #ffffff;
     --tab-hover:      #efefef;
     --omnibox-bg:     #ebebeb;
-    --omnibox-focus:  #e2e2e2;
+    --omnibox-focus:  #ffffff;
     --text:           #111111;
     --text-dim:       #5f5f5f;
     --text-faint:     #a6a6a6;  /* disabled controls only */
     --accent:         #111111;
     --border:         #d4d4d4;
+    --pill-bg:        rgba(0,0,0,.055);
+    --pill-hover:     rgba(0,0,0,.10);
+    --pill-active:    rgba(0,0,0,.14);
+    --shadow-popover: 0 0 0 1px rgba(0,0,0,.08), 0 12px 32px rgba(0,0,0,.14), 0 2px 6px rgba(0,0,0,.05);
+    --ease:           cubic-bezier(.16, 1, .3, 1);
+  }
+
+  @keyframes popIn {
+    from { opacity: 0; transform: translateY(-4px) scale(.985); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
   }
 
   * { box-sizing: border-box; }
@@ -122,9 +132,13 @@
     background: transparent;
     cursor: default;
     overflow: hidden;
+    transition: background .14s ease, box-shadow .14s ease;
   }
-  .tab:hover { background: var(--tab-hover); }
-  .tab.active { background: var(--tab-active); }
+  .tab:hover { background: rgba(255,255,255,.55); }
+  .tab.active {
+    background: var(--tab-active);
+    box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 0 0 1px rgba(0,0,0,.04);
+  }
   .tab.active:hover { background: var(--tab-active); }
 
   .favicon {
@@ -154,6 +168,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--text);
+    font-size: 12.5px;
+    transition: color .14s ease;
   }
   .tab:not(.active) .tab-title { color: var(--text-dim); }
 
@@ -167,9 +183,10 @@
     font-size: 15px; line-height: 1;
     cursor: default;
     opacity: 0;
+    transition: opacity .12s ease, background .12s ease, color .12s ease;
   }
   .tab:hover .tab-close, .tab.active .tab-close { opacity: 1; }
-  .tab-close:hover { background: var(--border); color: var(--text); }
+  .tab-close:hover { background: rgba(0,0,0,.09); color: var(--text); }
 
   #newtab {
     flex: 0 0 30px;
@@ -181,8 +198,10 @@
     color: var(--text-dim);
     font-size: 18px; line-height: 1;
     cursor: default;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
   }
-  #newtab:hover { background: var(--tab-hover); color: var(--text); }
+  #newtab:hover { background: rgba(255,255,255,.55); color: var(--text); }
+  #newtab:active { transform: scale(.92); }
 
   /* ---------- Toolbar ---------- */
   #toolbar {
@@ -190,7 +209,7 @@
     align-items: center;
     gap: 4px;
     height: 44px;
-    padding: 0 8px;
+    padding: 0 10px;
     background: var(--toolbar-bg);
     flex: 0 0 auto;
   }
@@ -204,8 +223,10 @@
     color: var(--text);
     cursor: default;
     padding: 0;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
   }
-  .navbtn:hover:not(:disabled) { background: rgba(0,0,0,.08); }
+  .navbtn:hover:not(:disabled) { background: rgba(0,0,0,.07); }
+  .navbtn:active:not(:disabled) { transform: scale(.92); background: rgba(0,0,0,.11); }
   .navbtn:disabled { color: var(--text-faint); }
   .navbtn svg { width: 16px; height: 16px; fill: currentColor; }
 
@@ -214,13 +235,21 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 30px;
+    height: 32px;
     margin: 0 6px;
-    padding: 0 14px;
-    border-radius: 15px;
+    padding: 0 12px 0 14px;
+    border-radius: 16px;
     background: var(--omnibox-bg);
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.05);
+    transition: background .15s ease, box-shadow .15s ease;
   }
-  #omnibox:focus-within { background: var(--omnibox-focus); box-shadow: 0 0 0 2px var(--accent); }
+  #omnibox:hover:not(:focus-within) {
+    background: #e5e5e5;
+  }
+  #omnibox:focus-within {
+    background: var(--omnibox-focus);
+    box-shadow: 0 0 0 2px var(--accent), 0 2px 8px rgba(0,0,0,.06);
+  }
 
   /* Security state is signalled by SHAPE, not colour — a padlock or a warning
      triangle. A monochrome palette can't lean on red, and shape is legible to
@@ -249,35 +278,42 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    height: 24px;
-    padding: 0 9px;
+    height: 26px;
+    padding: 0 10px;
     margin-right: 2px;
     border: 0;
-    border-radius: 12px;
-    background: rgba(0,0,0,.06);
+    border-radius: 13px;
+    background: var(--pill-bg);
     color: var(--text);
     font: inherit;
     font-size: 11px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: default;
+    transition: background .14s ease, transform .1s ease;
   }
-  #engine:hover { background: rgba(0,0,0,.11); }
+  #engine:hover { background: var(--pill-hover); }
+  #engine:active { transform: scale(.96); }
   #engine svg { width: 12px; height: 12px; fill: currentColor; flex: 0 0 12px; }
 
   /* Anchored under the toolbar: 40px tab strip + 44px toolbar. */
   #enginemenu {
     position: absolute;
-    top: 84px;
+    top: 86px;
     right: 8px;
     z-index: 10;
-    min-width: 232px;
-    padding: 5px;
-    border-radius: 10px;
+    min-width: 236px;
+    padding: 6px;
+    border-radius: 12px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 10px 28px rgba(0,0,0,.16);
+    box-shadow: var(--shadow-popover);
     display: none;
+    transform-origin: top right;
   }
-  #enginemenu.open { display: block; }
+  #enginemenu.open {
+    display: block;
+    animation: popIn .14s var(--ease);
+  }
 
   .engine-opt {
     display: flex;
@@ -353,18 +389,21 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    height: 24px;
-    padding: 0 9px 0 7px;
-    margin-right: 2px;
+    height: 26px;
+    padding: 0 9px 0 8px;
+    margin-right: 0;
     border: 0;
-    border-radius: 12px;
-    background: rgba(0,0,0,.06);
+    border-radius: 13px;
+    background: var(--pill-bg);
     color: var(--text-dim);
     font: inherit;
+    font-weight: 500;
     cursor: default;
     position: relative;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
   }
-  #shield:hover { background: rgba(0,0,0,.11); color: var(--text); }
+  #shield:hover { background: var(--pill-hover); color: var(--text); }
+  #shield:active { transform: scale(.96); }
   #shield.on { color: var(--text); }
   #shield svg { width: 13px; height: 13px; fill: currentColor; flex: 0 0 13px; }
   #shield span { font-size: 11px; font-variant-numeric: tabular-nums; display: none; }
@@ -386,19 +425,23 @@
   /* Same anchoring as the engine menu: below the 40px strip + 44px toolbar. */
   #privacypanel {
     position: absolute;
-    top: 84px;
+    top: 86px;
     right: 8px;
     z-index: 11;
-    width: 310px;
-    max-height: calc(100% - 100px);
+    width: 316px;
+    max-height: calc(100% - 102px);
     overflow-y: auto;
-    padding: 4px;
-    border-radius: 10px;
+    padding: 6px;
+    border-radius: 12px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 10px 28px rgba(0,0,0,.16);
+    box-shadow: var(--shadow-popover);
     display: none;
+    transform-origin: top right;
   }
-  #privacypanel.open { display: block; }
+  #privacypanel.open {
+    display: block;
+    animation: popIn .14s var(--ease);
+  }
 
   .pp-head {
     padding: 10px 11px 8px;
@@ -516,19 +559,22 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    height: 24px;
-    padding: 0 9px 0 7px;
+    height: 26px;
+    padding: 0 9px 0 8px;
     margin-right: 2px;
     border: 0;
-    border-radius: 12px;
-    background: rgba(0,0,0,.06);
+    border-radius: 13px;
+    background: var(--pill-bg);
     color: var(--text-dim);
     font: inherit;
+    font-weight: 500;
     cursor: default;
     position: relative;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
   }
-  #extbtn:hover { background: rgba(0,0,0,.11); color: var(--text); }
-  #extbtn.active { background: rgba(0,0,0,.14); color: var(--text); }
+  #extbtn:hover { background: var(--pill-hover); color: var(--text); }
+  #extbtn:active { transform: scale(.96); }
+  #extbtn.active { background: var(--pill-active); color: var(--text); }
   #extbtn.has-extensions { color: var(--text); }
   #extbtn svg { width: 13px; height: 13px; fill: currentColor; flex: 0 0 13px; }
   #extbtn span { font-size: 11px; font-variant-numeric: tabular-nums; display: none; }
@@ -537,19 +583,23 @@
   /* ---------- Extensions panel ---------- */
   #extensionspanel {
     position: absolute;
-    top: 84px;
+    top: 86px;
     right: 8px;
     z-index: 12;
-    width: 320px;
-    max-height: calc(100% - 100px);
+    width: 326px;
+    max-height: calc(100% - 102px);
     overflow-y: auto;
-    padding: 5px;
-    border-radius: 10px;
+    padding: 6px;
+    border-radius: 12px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 10px 28px rgba(0,0,0,.16);
+    box-shadow: var(--shadow-popover);
     display: none;
+    transform-origin: top right;
   }
-  #extensionspanel.open { display: block; }
+  #extensionspanel.open {
+    display: block;
+    animation: popIn .14s var(--ease);
+  }
 
   .ext-panel-head {
     display: flex;
@@ -767,19 +817,21 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    height: 24px;
-    padding: 0 8px;
+    height: 26px;
+    padding: 0 9px;
     margin-right: 2px;
     border: 0;
-    border-radius: 12px;
-    background: rgba(0,0,0,.06);
+    border-radius: 13px;
+    background: var(--pill-bg);
     color: var(--text-dim);
     font: inherit;
     cursor: default;
     position: relative;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
   }
-  #bookmarksbtn:hover { background: rgba(0,0,0,.11); color: var(--text); }
-  #bookmarksbtn.active { background: rgba(0,0,0,.14); color: var(--text); }
+  #bookmarksbtn:hover { background: var(--pill-hover); color: var(--text); }
+  #bookmarksbtn:active { transform: scale(.96); }
+  #bookmarksbtn.active { background: var(--pill-active); color: var(--text); }
   #bookmarksbtn svg { width: 13px; height: 13px; fill: currentColor; }
 
   /* ---------- Bookmarks bar ---------- */
@@ -787,10 +839,10 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    height: 28px;
-    padding: 0 8px;
+    height: 30px;
+    padding: 0 10px;
     background: var(--toolbar-bg);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(0,0,0,.06);
     flex: 0 0 auto;
     overflow-x: auto;
     overflow-y: hidden;
@@ -863,19 +915,23 @@
   /* ---------- Bookmark popup ---------- */
   #bookmarkpopup {
     position: absolute;
-    top: 80px;
+    top: 86px;
     right: 120px;
     z-index: 20;
-    width: 310px;
-    padding: 12px;
-    border-radius: 10px;
+    width: 316px;
+    padding: 14px;
+    border-radius: 12px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 10px 28px rgba(0,0,0,.16);
+    box-shadow: var(--shadow-popover);
     display: none;
     flex-direction: column;
     gap: 10px;
+    transform-origin: top right;
   }
-  #bookmarkpopup.open { display: flex; }
+  #bookmarkpopup.open {
+    display: flex;
+    animation: popIn .14s var(--ease);
+  }
   .bm-popup-head {
     display: flex;
     align-items: center;
@@ -957,19 +1013,23 @@
   /* ---------- Bookmarks panel ---------- */
   #bookmarkspanel {
     position: absolute;
-    top: 84px;
+    top: 86px;
     right: 8px;
     z-index: 12;
-    width: 320px;
-    max-height: calc(100% - 100px);
+    width: 326px;
+    max-height: calc(100% - 102px);
     overflow-y: auto;
-    padding: 5px;
-    border-radius: 10px;
+    padding: 6px;
+    border-radius: 12px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 10px 28px rgba(0,0,0,.16);
+    box-shadow: var(--shadow-popover);
     display: none;
+    transform-origin: top right;
   }
-  #bookmarkspanel.open { display: block; }
+  #bookmarkspanel.open {
+    display: block;
+    animation: popIn .14s var(--ease);
+  }
   .bmp-head {
     display: flex;
     align-items: center;
@@ -1142,14 +1202,18 @@
   #bmcontextmenu {
     position: absolute;
     z-index: 25;
-    min-width: 130px;
-    padding: 4px;
-    border-radius: 8px;
+    min-width: 140px;
+    padding: 5px;
+    border-radius: 10px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0,0,0,.15);
+    box-shadow: var(--shadow-popover);
     display: none;
+    transform-origin: top left;
   }
-  #bmcontextmenu.open { display: block; }
+  #bmcontextmenu.open {
+    display: block;
+    animation: popIn .12s var(--ease);
+  }
   .bm-ctx-item {
     display: flex;
     align-items: center;
@@ -1221,14 +1285,14 @@
 
   /* ---------- Page area ---------- */
   /* The page floats inside the window instead of filling it edge to edge —
-     an 8px gutter of pure black on three sides, with rounded corners. */
+     an 8px gutter on three sides, with rounded corners. */
   #views {
     flex: 1 1 auto;
     position: relative;
     margin: 0 8px 8px;
     border-radius: 10px;
     overflow: hidden;
-    box-shadow: 0 0 0 1px var(--border);
+    box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 2px 10px rgba(0,0,0,.04);
     background: #fff;
     min-height: 0;
   }
@@ -1253,30 +1317,32 @@
 
   /* ---------- Cast Button & Panel ---------- */
   #castbtn {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 26px;
     padding: 0;
+    margin-right: 2px;
     border: 0;
-    border-radius: 6px;
-    background: transparent;
+    border-radius: 13px;
+    background: var(--pill-bg);
     color: var(--text-dim);
     display: grid;
     place-items: center;
     position: relative;
     cursor: default;
-    transition: background .12s, color .12s;
+    transition: background .14s ease, color .14s ease, transform .1s ease;
   }
-  #castbtn:hover { background: rgba(0,0,0,.08); color: var(--text); }
-  #castbtn.active { background: rgba(0,0,0,.12); color: var(--text); }
-  #castbtn svg { width: 16px; height: 16px; fill: currentColor; }
+  #castbtn:hover { background: var(--pill-hover); color: var(--text); }
+  #castbtn:active { transform: scale(.96); }
+  #castbtn.active { background: var(--pill-active); color: var(--text); }
+  #castbtn svg { width: 15px; height: 15px; fill: currentColor; }
 
   #castbtn.streaming {
     color: var(--text);
-    background: rgba(0,0,0,.08);
+    background: var(--pill-hover);
   }
   #castdot {
     position: absolute;
-    top: 5px; right: 5px;
+    top: 4px; right: 5px;
     width: 6px; height: 6px;
     border-radius: 50%;
     background: #e53e3e;
@@ -1296,19 +1362,50 @@
   /* Popover Dialog */
   #castpanel {
     position: absolute;
-    top: 84px;
+    top: 86px;
     right: 8px;
     z-index: 12;
-    width: 360px;
-    max-height: calc(100% - 100px);
+    width: 364px;
+    max-height: calc(100% - 102px);
     overflow-y: auto;
-    padding: 12px;
+    padding: 14px;
     border-radius: 12px;
     background: var(--tab-active);
-    box-shadow: 0 0 0 1px var(--border), 0 12px 32px rgba(0,0,0,.18);
+    box-shadow: var(--shadow-popover);
     display: none;
+    transform-origin: top right;
   }
-  #castpanel.open { display: block; }
+  #castpanel.open {
+    display: block;
+    animation: popIn .14s var(--ease);
+  }
+
+  /* Subtle scrollbars inside popover panels */
+  #privacypanel::-webkit-scrollbar,
+  #extensionspanel::-webkit-scrollbar,
+  #bookmarkspanel::-webkit-scrollbar,
+  #castpanel::-webkit-scrollbar,
+  .bmp-list::-webkit-scrollbar,
+  .cp-devices-list::-webkit-scrollbar {
+    width: 5px;
+  }
+  #privacypanel::-webkit-scrollbar-thumb,
+  #extensionspanel::-webkit-scrollbar-thumb,
+  #bookmarkspanel::-webkit-scrollbar-thumb,
+  #castpanel::-webkit-scrollbar-thumb,
+  .bmp-list::-webkit-scrollbar-thumb,
+  .cp-devices-list::-webkit-scrollbar-thumb {
+    background: rgba(0,0,0,.15);
+    border-radius: 3px;
+  }
+  #privacypanel::-webkit-scrollbar-thumb:hover,
+  #extensionspanel::-webkit-scrollbar-thumb:hover,
+  #bookmarkspanel::-webkit-scrollbar-thumb:hover,
+  #castpanel::-webkit-scrollbar-thumb:hover,
+  .bmp-list::-webkit-scrollbar-thumb:hover,
+  .cp-devices-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(0,0,0,.28);
+  }
 
   .cp-head {
     display: flex;
