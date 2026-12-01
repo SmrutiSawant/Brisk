@@ -308,38 +308,3 @@ With `WebContentsView`, tab management and positioning have to be handled from t
 
 For now, `<webview>` keeps the implementation simpler. Moving to `WebContentsView` is something worth considering if the project grows further.
 
-## SearXNG Troubleshooting
-
-Sometimes SearXNG may return:
-
-**"No results were found."**
-
-This doesn't necessarily mean the instance is offline.
-
-SearXNG works by forwarding searches to other search engines and combining their results. Public instances often run into problems when upstream providers block their requests, especially when the instance receives a lot of automated traffic.
-
-When that happens, the instance may still be accessible but unable to retrieve search results.
-
-Brisk lets you change the SearXNG instance directly from the search engine picker in the toolbar. You can enter another instance or select one of the available suggestions. Your selection is saved.
-
-You can find other public instances at [searx.space](https://searx.space).
-
-**Running your own SearXNG instance**
-
-If you want more control, you can run your own instance using Docker:
-
-```bash
-docker run -d -p 8888:8080 searxng/searxng
-```
-
-Then enter the following address in Brisk's SearXNG instance field:
-
-```text
-http://localhost:8888
-```
-
-The instance field allows localhost addresses and bare IP addresses, in addition to public hostnames.
-
-Marginalia isn't affected by the same issue because it maintains its own crawler and search index.
-
-One small implementation detail: Marginalia expects the search parameter to be `query=` rather than `q=`. That's why the new tab page updates the form's field name as well as its action URL.
