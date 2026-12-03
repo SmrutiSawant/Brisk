@@ -1028,47 +1028,56 @@ const PROTECTIONS = [
   {
     key: 'httpsOnly',
     name: 'HTTPS-only',
-    note: 'Upgrade every site to an encrypted connection, and ask before ever falling back.',
+    note: 'Upgrade all connections to HTTPS',
+    detail: 'Upgrade every site to an encrypted connection, and ask before ever falling back.',
   },
   {
     key: 'blockThirdPartyCookies',
     name: 'Block third-party cookies',
-    note: 'The mechanism behind cross-site tracking: one embedded network reading the same cookie everywhere.',
+    note: 'Stop cross-site tracking cookies',
+    detail: 'The mechanism behind cross-site tracking: one embedded network reading the same cookie everywhere.',
   },
   {
     key: 'trimReferrer',
     name: 'Trim cross-site referrers',
-    note: 'Other sites learn you came from here, not which page you were reading.',
+    note: 'Hide page path from other sites',
+    detail: 'Other sites learn you came from here, not which page you were reading.',
   },
   {
     key: 'sendGpc',
     name: 'Send Global Privacy Control',
-    note: 'A legally binding opt-out of data sale under California and Colorado law.',
+    note: 'Signal opt-out of data sale',
+    detail: 'A legally binding opt-out of data sale under California and Colorado law.',
   },
   {
     key: 'stripClientHints',
     name: 'Strip high-entropy Client Hints',
-    note: 'Hides your exact CPU, device model and OS build. The low-entropy ones stay — removing those makes you more distinctive, not less.',
+    note: 'Hide CPU, device model & OS build',
+    detail: 'Hides your exact CPU, device model and OS build. The low-entropy ones stay — removing those makes you more distinctive, not less.',
   },
   {
     key: 'blockDangerousDownloads',
     name: 'Warn on executable downloads',
-    note: 'Ask before a site writes a program to your disk.',
+    note: 'Confirm before saving programs',
+    detail: 'Ask before a site writes a program to your disk.',
   },
   {
     key: 'askWhereToSaveDownloads',
     name: 'Ask where to save downloads',
-    note: 'Nothing lands on disk without you choosing where.',
+    note: 'Always prompt for save location',
+    detail: 'Nothing lands on disk without you choosing where.',
   },
   {
     key: 'spellcheck',
     name: 'Spellcheck',
-    note: 'Off by default: Chromium fetches its dictionaries from a Google server and re-checks periodically.',
+    note: 'Fetches dictionaries from Google',
+    detail: 'Off by default: Chromium fetches its dictionaries from a Google server and re-checks periodically.',
   },
   {
     key: 'clearOnExit',
     name: 'Clear everything on exit',
-    note: 'Wipe cookies, cache and site storage when the browser closes.',
+    note: 'Wipe cookies & storage on close',
+    detail: 'Wipe cookies, cache and site storage when the browser closes.',
   },
 ];
 
@@ -1091,9 +1100,10 @@ function hasPendingDecision() {
   return Boolean(blocked && blocked.size);
 }
 
-function row({ name, note, on, onClick, className = '' }) {
+function row({ name, note, detail, on, onClick, className = '' }) {
   const el = document.createElement('button');
   el.className = 'pp-row' + (on ? ' on' : '') + (className ? ' ' + className : '');
+  if (detail) el.title = detail;
 
   const label = document.createElement('span');
   label.className = 'label';
@@ -1114,6 +1124,38 @@ function row({ name, note, on, onClick, className = '' }) {
   return el;
 }
 
+function actionRow({ name, note, kbd, chevron, onClick }) {
+  const el = document.createElement('button');
+  el.className = 'pp-row';
+
+  const label = document.createElement('span');
+  label.className = 'label';
+  const title = document.createElement('span');
+  title.textContent = name;
+  label.appendChild(title);
+  if (note) {
+    const small = document.createElement('small');
+    small.textContent = note;
+    label.appendChild(small);
+  }
+
+  el.appendChild(label);
+  if (kbd) {
+    const k = document.createElement('span');
+    k.className = 'pp-kbd';
+    k.textContent = kbd;
+    el.appendChild(k);
+  }
+  if (chevron) {
+    const c = document.createElement('span');
+    c.className = 'pp-chevron';
+    c.textContent = '›';
+    el.appendChild(c);
+  }
+  el.addEventListener('click', onClick);
+  return el;
+}
+
 function section(heading) {
   const el = document.createElement('div');
   el.className = 'pp-section';
@@ -1122,6 +1164,8 @@ function section(heading) {
   el.appendChild(h);
   return el;
 }
+
+let privacyPanelTab = 'site';
 
 function renderPrivacyPanel() {
   if (!panelEl.classList.contains('open')) return;
@@ -1141,59 +1185,106 @@ function renderPrivacyPanel() {
   const sub = document.createElement('div');
   sub.className = 'pp-sub';
   sub.textContent = tab && tab.isPrivate
-    ? 'Private tab — separate cookies, nothing saved to disk'
-    : blocked + (blocked === 1 ? ' request blocked on this page' : ' requests blocked on this page');
+    ? 'Private tab — nothing saved to disk'
+    : blocked + (blocked === 1 ? ' request blocked' : ' requests blocked');
   head.append(hostEl, sub);
   panelEl.appendChild(head);
 
-  // --- this site ---
-  if (host) {
-    const siteSection = section('This site');
-    const granted = (settings.sitePermissions || {})[host] || {};
-    const asked = blockedPermissions.get(host) || new Set();
-    const names = new Set([...Object.keys(granted), ...asked]);
+  // --- view switcher ---
+  const tabsBar = document.createElement('div');
+  tabsBar.className = 'pp-tabs';
+  for (const [id, label] of [['site', 'This site'], ['global', 'All protections']]) {
+    const btn = document.createElement('button');
+    btn.className = 'pp-tab' + (privacyPanelTab === id ? ' active' : '');
+    btn.textContent = label;
+    btn.addEventListener('click', () => {
+      privacyPanelTab = id;
+      renderPrivacyPanel();
+    });
+    tabsBar.appendChild(btn);
+  }
+  panelEl.appendChild(tabsBar);
 
-    if (names.size === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'pp-empty';
-      empty.textContent = 'This site has not asked for any device permissions.';
-      siteSection.appendChild(empty);
-    } else {
-      for (const permission of names) {
-        const on = granted[permission] === true;
+  if (privacyPanelTab === 'site') {
+    // --- this site ---
+    if (host) {
+      const siteSection = section('Permissions');
+      const granted = (settings.sitePermissions || {})[host] || {};
+      const asked = blockedPermissions.get(host) || new Set();
+      const names = new Set([...Object.keys(granted), ...asked]);
+
+      if (names.size === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'pp-empty';
+        empty.textContent = 'No permissions requested.';
+        siteSection.appendChild(empty);
+      } else {
+        for (const permission of names) {
+          const on = granted[permission] === true;
+          siteSection.appendChild(row({
+            name: PERMISSION_LABELS[permission] || permission,
+            note: on ? 'Allowed on this site' : 'Blocked on this site',
+            on,
+            onClick: () => {
+              const next = { ...(settings.sitePermissions || {}) };
+              const site = { ...(next[host] || {}) };
+              if (on) delete site[permission];
+              else site[permission] = true;
+              if (Object.keys(site).length) next[host] = site;
+              else delete next[host];
+
+              settings = { ...settings, sitePermissions: next };
+              if (API.setPermission) API.setPermission(host, permission, !on);
+              renderPrivacyPanel();
+            },
+          }));
+        }
+      }
+
+      if (httpsExceptions.has(host)) {
         siteSection.appendChild(row({
-          name: PERMISSION_LABELS[permission] || permission,
-          note: on ? 'Allowed on this site' : 'Blocked — this site asked for it',
-          on,
+          name: 'Allowed over plain HTTP',
+          note: 'Resets when browser closes',
+          on: true,
           onClick: () => {
-            const next = { ...(settings.sitePermissions || {}) };
-            const site = { ...(next[host] || {}) };
-            if (on) delete site[permission];
-            else site[permission] = true;
-            if (Object.keys(site).length) next[host] = site;
-            else delete next[host];
-
-            settings = { ...settings, sitePermissions: next };
-            if (API.setPermission) API.setPermission(host, permission, !on);
+            httpsExceptions.delete(host);
             renderPrivacyPanel();
           },
         }));
       }
+
+      panelEl.appendChild(siteSection);
     }
 
-    if (httpsExceptions.has(host)) {
-      siteSection.appendChild(row({
-        name: 'Allowed over plain HTTP',
-        note: 'This exception lasts until you close the browser.',
-        on: true,
-        onClick: () => {
-          httpsExceptions.delete(host);
-          renderPrivacyPanel();
-        },
-      }));
-    }
+    // --- summary link to global protections ---
+    const activeCount = PROTECTIONS.filter((p) => settings[p.key] === true).length;
+    const dnsObj = DNS_MODES.find((m) => m.id === settings.dnsMode);
+    const summarySection = section('Shield');
+    summarySection.appendChild(actionRow({
+      name: 'Global protections',
+      note: `${activeCount}/${PROTECTIONS.length} active · ${dnsObj ? dnsObj.label : 'System DNS'}`,
+      chevron: true,
+      onClick: () => {
+        privacyPanelTab = 'global';
+        renderPrivacyPanel();
+      },
+    }));
+    panelEl.appendChild(summarySection);
 
-    panelEl.appendChild(siteSection);
+    // --- actions ---
+    const actions = section('Data');
+    actions.appendChild(actionRow({
+      name: 'New private tab',
+      kbd: 'Ctrl+Shift+N',
+      onClick: () => { closePrivacyPanel(); runAction('new-private-tab'); },
+    }));
+    actions.appendChild(actionRow({
+      name: 'Clear browsing data…',
+      kbd: 'Ctrl+Shift+Del',
+      onClick: () => { closePrivacyPanel(); runAction('clear-data'); },
+    }));
+    panelEl.appendChild(actions);
+    return;
   }
 
   // --- global protections ---
@@ -1202,6 +1293,7 @@ function renderPrivacyPanel() {
     protections.appendChild(row({
       name: p.name,
       note: p.note,
+      detail: p.detail,
       on: settings[p.key] === true,
       onClick: () => setSetting(p.key, !settings[p.key]),
     }));
@@ -1212,10 +1304,7 @@ function renderPrivacyPanel() {
   const dns = section('Encrypted DNS');
   const dnsNote = document.createElement('div');
   dnsNote.className = 'pp-empty';
-  dnsNote.textContent =
-    'Plain DNS leaks every hostname you visit to the network even when the '
-    + 'page itself is encrypted. "Encrypted only" never falls back — which is '
-    + 'the point, but it also means hotel wifi sign-in pages will not load.';
+  dnsNote.textContent = 'Encrypts DNS lookups. "Encrypted only" may block hotel wifi logins.';
   dns.appendChild(dnsNote);
 
   const chips = document.createElement('div');
@@ -1229,22 +1318,6 @@ function renderPrivacyPanel() {
   }
   dns.appendChild(chips);
   panelEl.appendChild(dns);
-
-  // --- actions ---
-  const actions = section('Data');
-  actions.appendChild(row({
-    name: 'New private tab',
-    note: 'Separate cookie jar, nothing written to disk. Ctrl+Shift+N',
-    on: false,
-    onClick: () => { closePrivacyPanel(); runAction('new-private-tab'); },
-  }));
-  actions.appendChild(row({
-    name: 'Clear browsing data…',
-    note: 'Cookies, cache and site storage, everywhere. Ctrl+Shift+Delete',
-    on: false,
-    onClick: () => { closePrivacyPanel(); runAction('clear-data'); },
-  }));
-  panelEl.appendChild(actions);
 }
 
 function closePrivacyPanel() {
@@ -1263,6 +1336,7 @@ shieldEl.addEventListener('click', (e) => {
   panelEl.classList.toggle('open', opening);
   if (opening) {
     // Opening the panel is the acknowledgement — the dot has done its job.
+    privacyPanelTab = 'site';
     const host = activeHost();
     if (host) blockedPermissions.delete(host);
     renderPrivacyPanel();
