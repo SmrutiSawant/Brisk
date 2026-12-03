@@ -45,6 +45,7 @@ app.enableSandbox();
 app.userAgentFallback = neutralUserAgent(app);
 
 let mainWindow = null;
+const windows = new Set();
 
 // The new tab page is the only file:// document a tab is allowed to load.
 const NEWTAB_FILE = path.resolve(__dirname, 'newtab.html');
@@ -188,9 +189,16 @@ function applyLiveSettings() {
 // ---------------------------------------------------------------------------
 
 function send(channel, payload) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+  for (const win of windows) {
+    if (!win.isDestroyed()) win.webContents.send(channel, payload);
   }
+}
+
+function windowForContents(contents) {
+  if (!contents) return mainWindow;
+  const host = contents.hostWebContents || contents;
+  const win = BrowserWindow.fromWebContents(host);
+  return win && !win.isDestroyed() ? win : mainWindow;
 }
 
 const privacy = createPrivacy({ getSettings, updateSettings, notify: send });
@@ -279,9 +287,16 @@ async function setupAdBlocker(sessions) {
 // hand a web page the ability to rewrite settings or grant itself the camera.
 
 function fromUI(event) {
-  return Boolean(mainWindow) && !mainWindow.isDestroyed()
-    && event.sender === mainWindow.webContents;
+  for (const win of windows) {
+    if (!win.isDestroyed() && event.sender === win.webContents) return true;
+  }
+  return false;
 }
+
+ipcMain.on('open-new-window', (event) => {
+  if (!fromUI(event)) return;
+  createWindow();
+});
 
 ipcMain.on('reset-block-count', (event, tabId) => {
   if (!fromUI(event) || typeof tabId !== 'number') return;
@@ -312,7 +327,8 @@ ipcMain.on('allow-insecure', (event, host) => {
 
 ipcMain.handle('clear-browsing-data', async (event) => {
   if (!fromUI(event)) return false;
-  const { response } = await dialog.showMessageBox(mainWindow, {
+  const targetWin = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  const { response } = await dialog.showMessageBox(targetWin, {
     type: 'warning',
     buttons: ['Cancel', 'Clear everything'],
     defaultId: 0,
@@ -342,7 +358,8 @@ ipcMain.handle('get-extensions', (event) => {
 
 ipcMain.handle('load-unpacked-extension', async (event) => {
   if (!fromUI(event) || !extensionManager) return { success: false, error: 'Extension manager unavailable' };
-  return await extensionManager.promptAndLoadUnpacked(mainWindow);
+  const targetWin = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  return await extensionManager.promptAndLoadUnpacked(targetWin);
 });
 
 ipcMain.handle('remove-extension', async (event, extensionId) => {
@@ -445,7 +462,7 @@ function createWindow() {
   // Windows multiplies it by the scaling factor.
   const { workArea } = screen.getPrimaryDisplay();
 
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     x: workArea.x,
     y: workArea.y,
     width: workArea.width,
@@ -490,38 +507,51 @@ function createWindow() {
     },
   });
 
+  windows.add(win);
+  mainWindow = win;
+  win.on('focus', () => { mainWindow = win; });
+  win.on('closed', () => {
+    windows.delete(win);
+    if (mainWindow === win) {
+      mainWindow = [...windows].find((w) => !w.isDestroyed()) || null;
+    }
+  });
+
   // Our own UI is a local document and must never navigate anywhere. If a bug
   // ever let a URL through to it, the browser chrome would be replaced by a
   // remote page that has our preload bridge attached.
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url !== mainWindow.webContents.getURL()) event.preventDefault();
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault();
   });
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
-  mainWindow.once('ready-to-show', () => {
+  win.once('ready-to-show', () => {
     // show() BEFORE maximize(). Maximizing a window that is still hidden is
     // unreliable on Windows — the request is often dropped.
-    mainWindow.show();
-    mainWindow.maximize();
+    win.show();
+    win.maximize();
 
     // Belt and braces: if maximize didn't actually cover the work area,
     // force the bounds. Runs after a beat so Windows has finished animating.
     setTimeout(() => {
-      const wa = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
-      const b = mainWindow.getBounds();
+      if (win.isDestroyed()) return;
+      const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+      const b = win.getBounds();
       if (b.width < wa.width || b.height < wa.height || b.x !== wa.x || b.y !== wa.y) {
-        mainWindow.setBounds(wa);
+        win.setBounds(wa);
       }
     }, 600);
   });
 
   // In fullscreen the native caption buttons disappear, so the tab strip
   // shouldn't keep reserving 148px for them. Tell the UI to reclaim it.
-  const sendFullScreen = (on) => send('fullscreen', on);
-  mainWindow.on('enter-full-screen', () => sendFullScreen(true));
-  mainWindow.on('leave-full-screen', () => sendFullScreen(false));
+  const sendFullScreen = (on) => {
+    if (!win.isDestroyed()) win.webContents.send('fullscreen', on);
+  };
+  win.on('enter-full-screen', () => sendFullScreen(true));
+  win.on('leave-full-screen', () => sendFullScreen(false));
 
-  mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  win.loadFile(path.join(__dirname, 'index.html'));
 }
 
 // ---------------------------------------------------------------------------
@@ -659,16 +689,17 @@ app.on('web-contents-created', (_event, contents) => {
     }
 
     // F11 works from anywhere, including with focus inside a page.
-    if (input.key === 'F11' && mainWindow && !mainWindow.isDestroyed()) {
+    const ownerWin = windowForContents(contents);
+    if (input.key === 'F11' && ownerWin && !ownerWin.isDestroyed()) {
       event.preventDefault();
-      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      ownerWin.setFullScreen(!ownerWin.isFullScreen());
     }
 
     // Only rescue shortcuts for pages. When our own UI has focus its window
     // listener already handles them, and forwarding from both would run every
     // shortcut twice — opening two tabs, closing two tabs.
     if (contents.getType() !== 'webview') return;
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!ownerWin || ownerWin.isDestroyed()) return;
 
     const hit = matchShortcut(input);
     if (!hit) return;
@@ -677,8 +708,8 @@ app.on('web-contents-created', (_event, contents) => {
     // the guest underneath us and Ctrl+W could be swallowed by a web app.
     event.preventDefault();
 
-    if (FOCUS_UI.has(hit.action)) mainWindow.webContents.focus();
-    send('shortcut', hit);
+    if (FOCUS_UI.has(hit.action)) ownerWin.webContents.focus();
+    ownerWin.webContents.send('shortcut', hit);
   });
 
   if (contents.getType() !== 'webview') return;
@@ -734,7 +765,10 @@ app.on('web-contents-created', (_event, contents) => {
   // link, intercept it and hand the URL back to our UI so it opens as a tab.
   contents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) {
-      send('open-new-tab', url);
+      const ownerWin = windowForContents(contents);
+      if (ownerWin && !ownerWin.isDestroyed()) {
+        ownerWin.webContents.send('open-new-tab', url);
+      }
     } else if (/^(mailto|tel|sms):/i.test(url)) {
       // Non-web schemes go to the OS default handler. The allowlist matters:
       // handing an arbitrary scheme to the shell is how a page gets to launch

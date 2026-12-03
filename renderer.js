@@ -685,7 +685,14 @@ function navigate(input) {
 backBtn.addEventListener('click', () => { try { activeTab().view.goBack(); } catch {} });
 forwardBtn.addEventListener('click', () => { try { activeTab().view.goForward(); } catch {} });
 homeBtn.addEventListener('click', () => navigate(homeUrl()));
-newTabBtn.addEventListener('click', () => { createTab(homeUrl()); urlInput.focus(); });
+newTabBtn.addEventListener('click', () => {
+  if (API.openNewWindow) {
+    API.openNewWindow();
+  } else {
+    createTab(homeUrl());
+    urlInput.focus();
+  }
+});
 
 reloadBtn.addEventListener('click', () => {
   const view = activeTab().view;
