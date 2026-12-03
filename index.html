@@ -386,14 +386,12 @@
      has actually been blocked, so it still reads as a result rather than as
      decoration. */
   #shield {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    flex: 0 0 auto;
-    min-width: 48px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 30px;
+    width: 30px;
     height: 26px;
-    padding: 0 9px 0 8px;
+    padding: 0;
     margin-right: 0;
     border: 0;
     border-radius: 13px;
@@ -408,16 +406,34 @@
   #shield:hover { background: var(--pill-hover); color: var(--text); }
   #shield:active { transform: scale(.96); }
   #shield.on { color: var(--text); }
-  #shield svg { width: 13px; height: 13px; fill: currentColor; flex: 0 0 13px; }
-  #shield span { font-size: 11px; font-variant-numeric: tabular-nums; display: none; }
-  #shield.on span { display: inline; }
+  #shield svg { width: 13px; height: 13px; fill: currentColor; }
+  #shield span {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 7px;
+    background: var(--text);
+    color: var(--tab-active);
+    font-size: 9px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 1.5px var(--toolbar-bg);
+    pointer-events: none;
+    display: none;
+  }
+  #shield.on span { display: block; }
 
   /* Something was denied on this page and there's a decision waiting. A dot,
      not a modal — the page is never interrupted. */
   #shield.attention::after {
     content: '';
     position: absolute;
-    top: 3px; right: 4px;
+    top: 3px; left: 4px;
     width: 6px; height: 6px;
     border-radius: 50%;
     background: var(--text);
@@ -855,11 +871,12 @@
 
   /* ---------- Bookmarks toolbar button ---------- */
   #bookmarksbtn {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+    display: grid;
+    place-items: center;
+    flex: 0 0 30px;
+    width: 30px;
     height: 26px;
-    padding: 0 9px;
+    padding: 0;
     margin-right: 2px;
     border: 0;
     border-radius: 13px;
