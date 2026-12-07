@@ -2559,9 +2559,14 @@ function renderCastPanel() {
   const shareToggle = document.createElement('button');
   shareToggle.className = 'cp-toggle-btn' + (showDirectCastShare ? ' active' : '');
   shareToggle.innerHTML = `<span>Share link / QR</span><span>${showDirectCastShare ? '▴' : '▾'}</span>`;
-  shareToggle.addEventListener('click', () => {
+  shareToggle.addEventListener('click', async () => {
     showDirectCastShare = !showDirectCastShare;
-    renderCastPanel();
+    if (showDirectCastShare && !castStatus.isStreaming) {
+      selectedCastSource = selectedCastSource || 'tab';
+      await applyCastConfig();
+    } else {
+      renderCastPanel();
+    }
   });
 
   footerToggles.append(optsToggle, shareToggle);
@@ -2740,11 +2745,6 @@ if (castBtnEl) {
     if (wasOpen) {
       closeCastPanel();
     } else {
-      if (!castStatus.isStreaming) {
-        // Prepare local cast stream for instant 1-click TV casting
-        selectedCastSource = selectedCastSource || 'tab';
-        await applyCastConfig();
-      }
       openCastPanel();
     }
   });

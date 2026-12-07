@@ -1455,10 +1455,20 @@ function createCastManager({ getActiveTabWebContents, getMainWindow, notify, use
   function addDevice(dev) {
     if (!dev || !dev.ip) return;
     const existing = discoveredDevices.findIndex(
-      (d) => d.id === dev.id || (d.ip === dev.ip && d.type === dev.type) || (d.ip === dev.ip && d.name === dev.name)
+      (d) => d.id === dev.id || d.ip === dev.ip
     );
     if (existing >= 0) {
-      discoveredDevices[existing] = { ...discoveredDevices[existing], ...dev, lastSeen: Date.now() };
+      const prev = discoveredDevices[existing];
+      const mergedType = prev.type === 'chromecast' ? 'chromecast' : (dev.type || prev.type);
+      const mergedId = prev.type === 'chromecast' ? prev.id : (dev.id || prev.id);
+      discoveredDevices[existing] = {
+        ...prev,
+        ...dev,
+        id: mergedId,
+        type: mergedType,
+        canDirectPlay: Boolean(prev.canDirectPlay || dev.canDirectPlay),
+        lastSeen: Date.now(),
+      };
     } else {
       discoveredDevices.push({ ...dev, lastSeen: Date.now() });
     }
