@@ -2154,6 +2154,8 @@ let castStatus = {
 let castDevices = [];
 let isScanningDevices = false;
 let showManualIpInput = false;
+let showCastOptions = false;
+let showDirectCastShare = false;
 let castNoticeBanner = null; // { title, message }
 let activeCastDeviceId = null;
 let selectedCastSource = 'tab'; // 'tab' | 'screen' | 'window'
@@ -2276,12 +2278,13 @@ function renderCastPanel() {
 
   const title = document.createElement('span');
   title.className = 'cp-title';
-  title.textContent = 'Cast to device';
+  title.textContent = 'Cast';
 
   const badge = document.createElement('span');
-  badge.className = 'cp-badge' + (castStatus.isStreaming ? ' live' : '');
-  badge.textContent = castStatus.isStreaming
-    ? (castStatus.isPaused ? 'Paused' : `LIVE${castStatus.clientCount > 0 ? ` (${castStatus.clientCount})` : ''}`)
+  const hasActiveClients = castStatus.isStreaming && (castStatus.clientCount > 0 || activeCastDeviceId);
+  badge.className = 'cp-badge' + (hasActiveClients ? ' live' : '');
+  badge.textContent = hasActiveClients
+    ? (castStatus.isPaused ? 'Paused' : 'Casting')
     : 'Ready';
 
   titleWrap.append(title, badge);
@@ -2321,226 +2324,14 @@ function renderCastPanel() {
     castPanelEl.appendChild(banner);
   }
 
-  // --- Section 1: Source Selection ---
-  const sourceSection = document.createElement('div');
-  sourceSection.className = 'cp-section';
-  const sourceTitle = document.createElement('div');
-  sourceTitle.className = 'cp-section-title';
-  sourceTitle.textContent = 'What to cast';
-  sourceSection.appendChild(sourceTitle);
-
-  const sourceChips = document.createElement('div');
-  sourceChips.className = 'cp-source-chips';
-
-  const sources = [
-    { id: 'tab', name: 'Active Tab', icon: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V7h14v12z"/>' },
-    { id: 'screen', name: 'Entire Screen', icon: '<path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/>' },
-    { id: 'window', name: 'Browser Window', icon: '<path d="M19 4H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H5V8h14v10z"/>' },
-  ];
-
-  for (const s of sources) {
-    const btn = document.createElement('button');
-    btn.className = 'cp-source-btn' + (selectedCastSource === s.id ? ' active' : '');
-    btn.innerHTML = `<svg viewBox="0 0 24 24">${s.icon}</svg><span>${s.name}</span>`;
-    btn.addEventListener('click', () => {
-      selectedCastSource = s.id;
-      if (castStatus.isStreaming) {
-        applyCastConfig();
-      } else {
-        renderCastPanel();
-      }
-    });
-    sourceChips.appendChild(btn);
-  }
-  sourceSection.appendChild(sourceChips);
-
-  // Quality presets row
-  const qualityRow = document.createElement('div');
-  qualityRow.className = 'cp-quality-row';
-  const presets = [
-    { id: '1080p', label: '1080p (30fps)' },
-    { id: '60fps', label: '720p (60fps)' },
-    { id: 'eco', label: 'Eco (15fps)' },
-  ];
-  for (const p of presets) {
-    const chip = document.createElement('button');
-    chip.className = 'cp-quality-chip' + (selectedQualityPreset === p.id ? ' active' : '');
-    chip.textContent = p.label;
-    chip.addEventListener('click', () => {
-      selectedQualityPreset = p.id;
-      if (castStatus.isStreaming) {
-        applyCastConfig();
-      } else {
-        renderCastPanel();
-      }
-    });
-    qualityRow.appendChild(chip);
-  }
-  sourceSection.appendChild(qualityRow);
-
-  // Action buttons (Start / Stop / Pause)
-  const actionRow = document.createElement('div');
-  actionRow.className = 'cp-action-row';
-
-  if (!castStatus.isStreaming) {
-    const startBtn = document.createElement('button');
-    startBtn.className = 'cp-start-btn';
-    startBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Cast Tab';
-    startBtn.addEventListener('click', async () => {
-      startBtn.textContent = 'Starting…';
-      selectedCastSource = selectedCastSource || 'tab';
-      await applyCastConfig();
-    });
-    actionRow.appendChild(startBtn);
-  } else {
-    const stopBtn = document.createElement('button');
-    stopBtn.className = 'cp-stop-btn';
-    stopBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 6h12v12H6z"/></svg> Stop Casting';
-    stopBtn.addEventListener('click', async () => {
-      if (API.stopCast) {
-        const res = await API.stopCast();
-        if (res) castStatus = res;
-        activeCastDeviceId = null;
-        castNoticeBanner = null;
-        syncCastButton();
-        renderCastPanel();
-      }
-    });
-    actionRow.appendChild(stopBtn);
-
-    const pauseBtn = document.createElement('button');
-    pauseBtn.className = 'cp-pause-btn';
-    pauseBtn.textContent = castStatus.isPaused ? 'Resume' : 'Pause';
-    pauseBtn.addEventListener('click', async () => {
-      if (API.toggleCastPause) {
-        castStatus.isPaused = await API.toggleCastPause();
-        renderCastPanel();
-      }
-    });
-    actionRow.appendChild(pauseBtn);
-  }
-  sourceSection.appendChild(actionRow);
-  castPanelEl.appendChild(sourceSection);
-
-  // --- Section 2: Active Viewers (Connected Clients) ---
-  if (castStatus.clients && castStatus.clients.length > 0) {
-    const viewersSection = document.createElement('div');
-    viewersSection.className = 'cp-section';
-
-    const vTitleRow = document.createElement('div');
-    vTitleRow.className = 'cp-section-title';
-    vTitleRow.innerHTML = `<span>Connected Viewers (${castStatus.clients.length})</span><span class="cp-viewer-pill"><span class="cp-viewer-dot"></span> Streaming</span>`;
-    viewersSection.appendChild(vTitleRow);
-
-    const vList = document.createElement('div');
-    vList.className = 'cp-viewers-list';
-
-    for (const client of castStatus.clients) {
-      const vItem = document.createElement('div');
-      vItem.className = 'cp-viewer-item';
-
-      const vInfo = document.createElement('div');
-      vInfo.className = 'cp-device-info';
-
-      const vIcon = document.createElement('div');
-      vIcon.className = 'cp-device-icon';
-      vIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 14H9V8h2v8zm4 0h-2V8h2v8z"/></svg>';
-
-      const vTexts = document.createElement('div');
-      vTexts.className = 'cp-device-texts';
-
-      const vName = document.createElement('div');
-      vName.className = 'cp-device-name';
-      vName.textContent = client.device || 'Connected Client';
-
-      const vMeta = document.createElement('div');
-      vMeta.className = 'cp-device-meta';
-      vMeta.textContent = `${client.ip} • ${client.protocol || 'WebSocket'}`;
-
-      vTexts.append(vName, vMeta);
-      vInfo.append(vIcon, vTexts);
-      vItem.appendChild(vInfo);
-      vList.appendChild(vItem);
-    }
-
-    viewersSection.appendChild(vList);
-    castPanelEl.appendChild(viewersSection);
-  }
-
-  // --- Section 3: Direct Cast (URL & QR Code) ---
-  const connectSection = document.createElement('div');
-  connectSection.className = 'cp-section';
-
-  const connectTitle = document.createElement('div');
-  connectTitle.className = 'cp-section-title';
-  connectTitle.textContent = 'Direct Cast (Phone, TV, Tablet)';
-  connectSection.appendChild(connectTitle);
-
-  const card = document.createElement('div');
-  card.className = 'cp-connect-card';
-
-  const urlRow = document.createElement('div');
-  urlRow.className = 'cp-url-row';
-
-  const urlDisplay = document.createElement('div');
-  urlDisplay.className = 'cp-url-display';
-  urlDisplay.textContent = castStatus.url || 'http://localhost:8554';
-  urlDisplay.title = 'Open this URL on any device connected to the same Wi-Fi';
-
-  const copyBtn = document.createElement('button');
-  copyBtn.className = 'cp-copy-btn';
-  copyBtn.textContent = 'Copy';
-  copyBtn.addEventListener('click', () => {
-    navigator.clipboard.writeText(castStatus.url || '').then(() => {
-      copyBtn.textContent = 'Copied!';
-      copyBtn.classList.add('copied');
-      setTimeout(() => {
-        copyBtn.textContent = 'Copy';
-        copyBtn.classList.remove('copied');
-      }, 1800);
-    });
-  });
-
-  const openBtn = document.createElement('button');
-  openBtn.className = 'cp-open-btn';
-  openBtn.textContent = 'Open';
-  openBtn.title = 'Open receiver in a new tab';
-  openBtn.addEventListener('click', () => {
-    createTab(castStatus.url);
-  });
-
-  urlRow.append(urlDisplay, copyBtn, openBtn);
-  card.appendChild(urlRow);
-
-  // Embedded QR Code
-  if (castStatus.qrSvg) {
-    const qrWrap = document.createElement('div');
-    qrWrap.className = 'cp-qr-wrap';
-    const qrImg = document.createElement('div');
-    qrImg.className = 'cp-qr-svg';
-    qrImg.innerHTML = castStatus.qrSvg;
-    const svgEl = qrImg.querySelector('svg');
-    if (svgEl) {
-      svgEl.setAttribute('width', '100%');
-      svgEl.setAttribute('height', '100%');
-    }
-    const caption = document.createElement('div');
-    caption.className = 'cp-qr-caption';
-    caption.textContent = 'Scan with camera on phone or Smart TV to view stream';
-    qrWrap.append(qrImg, caption);
-    card.appendChild(qrWrap);
-  }
-  connectSection.appendChild(card);
-  castPanelEl.appendChild(connectSection);
-
-  // --- Section 4: Smart TVs & Cast Devices ---
+  // --- Primary Section: 1-Click Device List ---
   const devSection = document.createElement('div');
   devSection.className = 'cp-section';
 
   const devTitleRow = document.createElement('div');
   devTitleRow.className = 'cp-section-title';
   const devTitleText = document.createElement('span');
-  devTitleText.textContent = `Smart TVs & Cast Devices (${castDevices.length})`;
+  devTitleText.textContent = castDevices.length > 0 ? `Devices (${castDevices.length})` : 'Devices';
 
   const devHeaderActions = document.createElement('div');
   devHeaderActions.style.display = 'flex';
@@ -2549,7 +2340,7 @@ function renderCastPanel() {
 
   const addIpToggle = document.createElement('button');
   addIpToggle.className = 'cp-scan-btn';
-  addIpToggle.textContent = showManualIpInput ? 'Cancel' : '+ Add IP';
+  addIpToggle.textContent = showManualIpInput ? 'Cancel' : '+ IP';
   addIpToggle.title = 'Manually add a TV or device by IP';
   addIpToggle.addEventListener('click', () => {
     showManualIpInput = !showManualIpInput;
@@ -2586,7 +2377,7 @@ function renderCastPanel() {
 
     const ipSubmit = document.createElement('button');
     ipSubmit.className = 'cp-add-ip-submit';
-    ipSubmit.textContent = 'Add Device';
+    ipSubmit.textContent = 'Add';
 
     const submitIp = async () => {
       const rawIp = ipInput.value.trim();
@@ -2624,7 +2415,7 @@ function renderCastPanel() {
   if (castDevices && castDevices.length > 0) {
     for (const dev of castDevices) {
       const item = document.createElement('div');
-      item.className = 'cp-device-item';
+      item.className = 'cp-device-item clickable';
 
       const info = document.createElement('div');
       info.className = 'cp-device-info';
@@ -2644,14 +2435,6 @@ function renderCastPanel() {
       const name = document.createElement('div');
       name.className = 'cp-device-name';
       name.textContent = dev.name || 'Smart TV';
-      const meta = document.createElement('div');
-      meta.className = 'cp-device-meta';
-      const typeLabel = (dev.type || 'tv').toUpperCase();
-      const modelLabel = dev.model && dev.model !== dev.name ? ` • ${dev.model}` : '';
-      meta.textContent = `${typeLabel}${modelLabel} • ${dev.ip}`;
-      texts.append(name, meta);
-
-      info.append(icon, texts);
 
       const isDeviceActive = castStatus.isStreaming && (
         (castStatus.activeCastDeviceId && castStatus.activeCastDeviceId === dev.id) ||
@@ -2659,15 +2442,21 @@ function renderCastPanel() {
         (castStatus.clients && castStatus.clients.some((c) => c.ip === dev.ip))
       );
 
+      const meta = document.createElement('div');
+      meta.className = 'cp-device-meta';
+      meta.textContent = isDeviceActive ? 'Casting active tab' : (dev.model || 'Smart TV');
+      texts.append(name, meta);
+
+      info.append(icon, texts);
+
       const actBtn = document.createElement('button');
       actBtn.className = 'cp-device-action-btn' + (isDeviceActive ? ' active' : '');
-      if (isDeviceActive) {
-        actBtn.textContent = 'Stop Cast';
-        actBtn.style.background = '#ef4444';
-        actBtn.style.color = '#ffffff';
-        actBtn.style.borderColor = '#dc2626';
-        actBtn.title = `Stop casting to ${dev.name}`;
-        actBtn.addEventListener('click', async () => {
+
+      const handleDeviceAction = async (e) => {
+        if (e) e.stopPropagation();
+        if (actBtn.disabled) return;
+
+        if (isDeviceActive) {
           actBtn.textContent = 'Stopping…';
           actBtn.disabled = true;
           if (API.stopCast) {
@@ -2677,11 +2466,7 @@ function renderCastPanel() {
           castNoticeBanner = null;
           syncCastButton();
           renderCastPanel();
-        });
-      } else if (dev.canDirectPlay) {
-        actBtn.textContent = 'Cast to TV';
-        actBtn.title = `Directly cast screen to ${dev.name}`;
-        actBtn.addEventListener('click', async () => {
+        } else if (dev.canDirectPlay) {
           actBtn.textContent = 'Connecting…';
           actBtn.disabled = true;
           if (!castStatus.isStreaming) {
@@ -2692,27 +2477,23 @@ function renderCastPanel() {
             const res = await API.castToDevice(dev.id);
             if (res && res.success) {
               activeCastDeviceId = dev.id;
-              actBtn.textContent = 'Casting on TV!';
+              actBtn.textContent = 'Stop';
               castNoticeBanner = {
                 title: `Casting to ${dev.name}`,
-                message: `Live screen is now casting directly on ${dev.name}!`,
+                message: `Your tab is now casting on ${dev.name}.`,
               };
             } else {
               activeCastDeviceId = null;
               actBtn.textContent = 'Failed';
               castNoticeBanner = {
-                title: `Cast to ${dev.name}`,
-                message: res && res.error ? `Notice: ${res.error}` : 'Could not stream directly to TV. You can also open the URL on the TV browser.',
+                title: `Could not connect to ${dev.name}`,
+                message: res && res.error ? res.error : 'Make sure the TV is on the same Wi-Fi, or use Share link / QR.',
               };
-              setTimeout(() => { actBtn.textContent = 'Cast to TV'; actBtn.disabled = false; }, 3000);
+              setTimeout(() => { actBtn.textContent = 'Cast'; actBtn.disabled = false; }, 2500);
             }
             renderCastPanel();
           }
-        });
-      } else {
-        actBtn.textContent = 'Connect';
-        actBtn.title = `Start casting and get connection URL for ${dev.name}`;
-        actBtn.addEventListener('click', async () => {
+        } else {
           actBtn.textContent = 'Starting…';
           if (!castStatus.isStreaming) {
             selectedCastSource = selectedCastSource || 'tab';
@@ -2722,15 +2503,31 @@ function renderCastPanel() {
           try {
             await navigator.clipboard.writeText(streamUrl);
           } catch {}
-
-          actBtn.textContent = 'Ready!';
+          showDirectCastShare = true;
           castNoticeBanner = {
             title: `Ready for ${dev.name}`,
-            message: `Stream is live at ${streamUrl}. Open this URL on ${dev.name}'s browser or receiver (URL copied to clipboard).`,
+            message: `Open ${streamUrl} on ${dev.name}'s browser (copied to clipboard).`,
           };
           renderCastPanel();
-        });
+        }
+      };
+
+      if (isDeviceActive) {
+        actBtn.textContent = 'Stop';
+        actBtn.style.background = '#ef4444';
+        actBtn.style.color = '#ffffff';
+        actBtn.style.borderColor = '#dc2626';
+        actBtn.title = `Stop casting to ${dev.name}`;
+      } else if (dev.canDirectPlay) {
+        actBtn.textContent = 'Cast';
+        actBtn.title = `Cast to ${dev.name}`;
+      } else {
+        actBtn.textContent = 'Connect';
+        actBtn.title = `Get stream link for ${dev.name}`;
       }
+
+      actBtn.addEventListener('click', handleDeviceAction);
+      item.addEventListener('click', handleDeviceAction);
 
       item.append(info, actBtn);
       devList.appendChild(item);
@@ -2738,33 +2535,194 @@ function renderCastPanel() {
   } else {
     const empty = document.createElement('div');
     empty.className = 'cp-empty-state';
-    empty.textContent = 'No Smart TVs detected yet. Click Scan to search your Wi-Fi, or click "+ Add IP" to add manually.';
+    empty.textContent = isScanningDevices
+      ? 'Searching for Smart TVs on your Wi-Fi…'
+      : 'No TVs found yet. Click Scan or use Share link / QR below.';
     devList.appendChild(empty);
   }
   devSection.appendChild(devList);
   castPanelEl.appendChild(devSection);
 
-  // --- Live stats when streaming ---
-  if (castStatus.isStreaming) {
-    const statsGrid = document.createElement('div');
-    statsGrid.className = 'cp-stats-grid';
+  // --- Footer Toggles (Collapsed by default to keep UI simple) ---
+  const footerToggles = document.createElement('div');
+  footerToggles.className = 'cp-footer-toggles';
 
-    const fpsBox = document.createElement('div');
-    fpsBox.className = 'cp-stat-box';
-    fpsBox.innerHTML = `<div class="cp-stat-val">${castStatus.fps || targetFps}</div><div class="cp-stat-label">FPS</div>`;
+  const sourceNames = { tab: 'Tab', screen: 'Screen', window: 'Window' };
+  const optsToggle = document.createElement('button');
+  optsToggle.className = 'cp-toggle-btn' + (showCastOptions ? ' active' : '');
+  optsToggle.innerHTML = `<span>Source: ${sourceNames[selectedCastSource] || 'Tab'}</span><span>${showCastOptions ? '▴' : '▾'}</span>`;
+  optsToggle.addEventListener('click', () => {
+    showCastOptions = !showCastOptions;
+    renderCastPanel();
+  });
 
-    const clientsBox = document.createElement('div');
-    clientsBox.className = 'cp-stat-box';
-    clientsBox.innerHTML = `<div class="cp-stat-val">${castStatus.clientCount}</div><div class="cp-stat-label">Receivers</div>`;
+  const shareToggle = document.createElement('button');
+  shareToggle.className = 'cp-toggle-btn' + (showDirectCastShare ? ' active' : '');
+  shareToggle.innerHTML = `<span>Share link / QR</span><span>${showDirectCastShare ? '▴' : '▾'}</span>`;
+  shareToggle.addEventListener('click', () => {
+    showDirectCastShare = !showDirectCastShare;
+    renderCastPanel();
+  });
 
-    const timeBox = document.createElement('div');
-    timeBox.className = 'cp-stat-box';
-    const mins = String(Math.floor(castStatus.uptimeSec / 60)).padStart(2, '0');
-    const secs = String(castStatus.uptimeSec % 60).padStart(2, '0');
-    timeBox.innerHTML = `<div class="cp-stat-val">${mins}:${secs}</div><div class="cp-stat-label">Uptime</div>`;
+  footerToggles.append(optsToggle, shareToggle);
+  castPanelEl.appendChild(footerToggles);
 
-    statsGrid.append(fpsBox, clientsBox, timeBox);
-    castPanelEl.appendChild(statsGrid);
+  // --- Expandable: Source & Quality Options ---
+  if (showCastOptions) {
+    const sourceSection = document.createElement('div');
+    sourceSection.className = 'cp-section';
+    const sourceTitle = document.createElement('div');
+    sourceTitle.className = 'cp-section-title';
+    sourceTitle.textContent = 'What to cast';
+    sourceSection.appendChild(sourceTitle);
+
+    const sourceChips = document.createElement('div');
+    sourceChips.className = 'cp-source-chips';
+
+    const sources = [
+      { id: 'tab', name: 'Active Tab', icon: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V7h14v12z"/>' },
+      { id: 'screen', name: 'Entire Screen', icon: '<path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/>' },
+      { id: 'window', name: 'Browser Window', icon: '<path d="M19 4H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H5V8h14v10z"/>' },
+    ];
+
+    for (const s of sources) {
+      const btn = document.createElement('button');
+      btn.className = 'cp-source-btn' + (selectedCastSource === s.id ? ' active' : '');
+      btn.innerHTML = `<svg viewBox="0 0 24 24">${s.icon}</svg><span>${s.name}</span>`;
+      btn.addEventListener('click', () => {
+        selectedCastSource = s.id;
+        if (castStatus.isStreaming) {
+          applyCastConfig();
+        } else {
+          renderCastPanel();
+        }
+      });
+      sourceChips.appendChild(btn);
+    }
+    sourceSection.appendChild(sourceChips);
+
+    const qualityRow = document.createElement('div');
+    qualityRow.className = 'cp-quality-row';
+    const presets = [
+      { id: '1080p', label: '1080p (30fps)' },
+      { id: '60fps', label: '720p (60fps)' },
+      { id: 'eco', label: 'Eco (15fps)' },
+    ];
+    for (const p of presets) {
+      const chip = document.createElement('button');
+      chip.className = 'cp-quality-chip' + (selectedQualityPreset === p.id ? ' active' : '');
+      chip.textContent = p.label;
+      chip.addEventListener('click', () => {
+        selectedQualityPreset = p.id;
+        if (castStatus.isStreaming) {
+          applyCastConfig();
+        } else {
+          renderCastPanel();
+        }
+      });
+      qualityRow.appendChild(chip);
+    }
+    sourceSection.appendChild(qualityRow);
+
+    if (castStatus.isStreaming) {
+      const actionRow = document.createElement('div');
+      actionRow.className = 'cp-action-row';
+
+      const stopBtn = document.createElement('button');
+      stopBtn.className = 'cp-stop-btn';
+      stopBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 6h12v12H6z"/></svg> Stop Casting';
+      stopBtn.addEventListener('click', async () => {
+        if (API.stopCast) {
+          const res = await API.stopCast();
+          if (res) castStatus = res;
+          activeCastDeviceId = null;
+          castNoticeBanner = null;
+          syncCastButton();
+          renderCastPanel();
+        }
+      });
+
+      const pauseBtn = document.createElement('button');
+      pauseBtn.className = 'cp-pause-btn';
+      pauseBtn.textContent = castStatus.isPaused ? 'Resume' : 'Pause';
+      pauseBtn.addEventListener('click', async () => {
+        if (API.toggleCastPause) {
+          castStatus.isPaused = await API.toggleCastPause();
+          renderCastPanel();
+        }
+      });
+
+      actionRow.append(stopBtn, pauseBtn);
+      sourceSection.appendChild(actionRow);
+    }
+    castPanelEl.appendChild(sourceSection);
+  }
+
+  // --- Expandable: Share Link / QR Code & Direct Viewers ---
+  if (showDirectCastShare) {
+    const connectSection = document.createElement('div');
+    connectSection.className = 'cp-section';
+
+    const connectTitle = document.createElement('div');
+    connectTitle.className = 'cp-section-title';
+    connectTitle.textContent = 'Direct Cast (Phone, TV, Tablet)';
+    connectSection.appendChild(connectTitle);
+
+    const card = document.createElement('div');
+    card.className = 'cp-connect-card';
+
+    const urlRow = document.createElement('div');
+    urlRow.className = 'cp-url-row';
+
+    const urlDisplay = document.createElement('div');
+    urlDisplay.className = 'cp-url-display';
+    urlDisplay.textContent = castStatus.url || 'http://localhost:8554';
+    urlDisplay.title = 'Open this URL on any device connected to the same Wi-Fi';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.className = 'cp-copy-btn';
+    copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard.writeText(castStatus.url || '').then(() => {
+        copyBtn.textContent = 'Copied!';
+        copyBtn.classList.add('copied');
+        setTimeout(() => {
+          copyBtn.textContent = 'Copy';
+          copyBtn.classList.remove('copied');
+        }, 1800);
+      });
+    });
+
+    const openBtn = document.createElement('button');
+    openBtn.className = 'cp-open-btn';
+    openBtn.textContent = 'Open';
+    openBtn.title = 'Open receiver in a new tab';
+    openBtn.addEventListener('click', () => {
+      createTab(castStatus.url);
+    });
+
+    urlRow.append(urlDisplay, copyBtn, openBtn);
+    card.appendChild(urlRow);
+
+    if (castStatus.qrSvg) {
+      const qrWrap = document.createElement('div');
+      qrWrap.className = 'cp-qr-wrap';
+      const qrImg = document.createElement('div');
+      qrImg.className = 'cp-qr-svg';
+      qrImg.innerHTML = castStatus.qrSvg;
+      const svgEl = qrImg.querySelector('svg');
+      if (svgEl) {
+        svgEl.setAttribute('width', '100%');
+        svgEl.setAttribute('height', '100%');
+      }
+      const caption = document.createElement('div');
+      caption.className = 'cp-qr-caption';
+      caption.textContent = 'Scan with camera on phone or Smart TV to view stream';
+      qrWrap.append(qrImg, caption);
+      card.appendChild(qrWrap);
+    }
+    connectSection.appendChild(card);
+    castPanelEl.appendChild(connectSection);
   }
 }
 
@@ -2779,16 +2737,16 @@ if (castBtnEl) {
     closeBookmarkContextMenu();
 
     const wasOpen = castPanelEl.classList.contains('open');
-    if (!wasOpen && !castStatus.isStreaming) {
-      // Directly start casting the active tab on click!
-      selectedCastSource = selectedCastSource || 'tab';
-      await applyCastConfig();
+    if (wasOpen) {
+      closeCastPanel();
+    } else {
+      if (!castStatus.isStreaming) {
+        // Prepare local cast stream for instant 1-click TV casting
+        selectedCastSource = selectedCastSource || 'tab';
+        await applyCastConfig();
+      }
+      openCastPanel();
     }
-
-    const opening = !wasOpen;
-    castPanelEl.classList.toggle('open', opening);
-    castBtnEl.classList.toggle('active', opening);
-    if (opening) renderCastPanel();
   });
 }
 

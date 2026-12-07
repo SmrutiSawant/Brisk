@@ -1936,6 +1936,39 @@
     padding: 0 4px;
   }
   .cp-cast-banner-close:hover { color: var(--text); }
+
+  /* Simplified Cast Panel footer toggles & clickable device rows */
+  .cp-device-item.clickable { cursor: pointer; }
+  .cp-footer-toggles {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 6px;
+  }
+  .cp-toggle-btn {
+    flex: 1;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    transition: background .12s, color .12s, border-color .12s;
+  }
+  .cp-toggle-btn:hover { background: var(--tab-hover); color: var(--text); }
+  .cp-toggle-btn.active {
+    background: var(--text);
+    color: var(--tab-active);
+    border-color: var(--text);
+  }
 </style>
 </head>
 <body>
