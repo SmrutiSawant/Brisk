@@ -741,6 +741,13 @@ function createCastManager({ getActiveTabWebContents, getMainWindow, notify, use
   // Frame Capture Loop
   // -------------------------------------------------------------------------
 
+  function withTimeout(promise, ms = 1500) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('capture timeout')), ms)),
+    ]);
+  }
+
   async function captureSingleFrame() {
     if (isCapturingFrame || isPaused) return;
     isCapturingFrame = true;
@@ -751,18 +758,18 @@ function createCastManager({ getActiveTabWebContents, getMainWindow, notify, use
       if (currentSource === 'tab') {
         const wc = getActiveTabWebContents ? getActiveTabWebContents() : null;
         if (wc && !wc.isDestroyed()) {
-          try { nativeImg = await wc.capturePage(); } catch {}
+          try { nativeImg = await withTimeout(wc.capturePage()); } catch {}
         }
       } else if (currentSource === 'screen') {
         try {
           const primary = screen.getPrimaryDisplay();
-          const sources = await desktopCapturer.getSources({
+          const sources = await withTimeout(desktopCapturer.getSources({
             types: ['screen'],
             thumbnailSize: {
               width: primary.bounds.width || 1920,
               height: primary.bounds.height || 1080,
             },
-          });
+          }), 2000);
           if (sources.length > 0 && sources[0].thumbnail && !sources[0].thumbnail.isEmpty()) {
             nativeImg = sources[0].thumbnail;
           }
@@ -770,12 +777,12 @@ function createCastManager({ getActiveTabWebContents, getMainWindow, notify, use
       } else if (currentSource === 'window') {
         const win = getMainWindow ? getMainWindow() : null;
         if (win && !win.isDestroyed()) {
-          try { nativeImg = await win.webContents.capturePage(); } catch {}
+          try { nativeImg = await withTimeout(win.webContents.capturePage()); } catch {}
         } else {
           const wins = webContents.getAllWebContents();
           const mainWc = wins.find((w) => !w.isDestroyed() && w.getType() === 'window');
           if (mainWc) {
-            try { nativeImg = await mainWc.capturePage(); } catch {}
+            try { nativeImg = await withTimeout(mainWc.capturePage()); } catch {}
           }
         }
       }
@@ -785,7 +792,7 @@ function createCastManager({ getActiveTabWebContents, getMainWindow, notify, use
       if (!nativeImg || nativeImg.isEmpty()) {
         const wc = getActiveTabWebContents ? getActiveTabWebContents() : null;
         if (wc && !wc.isDestroyed()) {
-          try { nativeImg = await wc.capturePage(); } catch {}
+          try { nativeImg = await withTimeout(wc.capturePage()); } catch {}
         }
       }
 
@@ -793,14 +800,14 @@ function createCastManager({ getActiveTabWebContents, getMainWindow, notify, use
         const wins = webContents.getAllWebContents();
         const anyWc = wins.find((w) => !w.isDestroyed() && w.getType() === 'webview');
         if (anyWc) {
-          try { nativeImg = await anyWc.capturePage(); } catch {}
+          try { nativeImg = await withTimeout(anyWc.capturePage()); } catch {}
         }
       }
 
       if (!nativeImg || nativeImg.isEmpty()) {
         const win = getMainWindow ? getMainWindow() : null;
         if (win && !win.isDestroyed()) {
-          try { nativeImg = await win.webContents.capturePage(); } catch {}
+          try { nativeImg = await withTimeout(win.webContents.capturePage()); } catch {}
         }
       }
 
