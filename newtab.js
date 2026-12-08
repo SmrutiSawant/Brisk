@@ -60,8 +60,8 @@ tick();
 setInterval(tick, 10000);
 
 // ---- quick links ----
-// Edit this array to change your tiles.
-const LINKS = [
+const LINKS_STORAGE_KEY = 'brisk:newtab-links';
+const DEFAULT_LINKS = [
   { name: 'YouTube',   url: 'https://youtube.com' },
   { name: 'GitHub',    url: 'https://github.com' },
   { name: 'Gmail',     url: 'https://mail.google.com' },
@@ -70,21 +70,85 @@ const LINKS = [
   { name: 'Maps',      url: 'https://maps.google.com' },
 ];
 
-const wrap = document.getElementById('links');
-for (const link of LINKS) {
-  const a = document.createElement('a');
-  a.href = link.url;
-  // Nothing here opens in a new context, but if a tile is ever changed to,
-  // the opened page must not get a handle back to this one.
-  a.rel = 'noopener noreferrer';
-
-  const tile = document.createElement('span');
-  tile.className = 'tile';
-  tile.textContent = link.name[0].toUpperCase();
-
-  const label = document.createElement('span');
-  label.textContent = link.name;
-
-  a.append(tile, label);
-  wrap.appendChild(a);
+function loadLinks() {
+  try {
+    const raw = localStorage.getItem(LINKS_STORAGE_KEY);
+    if (raw === null) return DEFAULT_LINKS.slice();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_LINKS.slice();
+    return parsed.filter(
+      (item) =>
+        item &&
+        typeof item.name === 'string' &&
+        item.name.length > 0 &&
+        typeof item.url === 'string' &&
+        safeInstance(item.url) !== null
+    );
+  } catch {
+    return DEFAULT_LINKS.slice();
+  }
 }
+
+function saveLinks(links) {
+  try {
+    localStorage.setItem(LINKS_STORAGE_KEY, JSON.stringify(links));
+  } catch {
+    // Ignore storage errors (e.g. if storage is unavailable).
+  }
+}
+
+let links = loadLinks();
+const wrap = document.getElementById('links');
+
+function createRemoveIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('aria-hidden', 'true');
+  const p1 = document.createElementNS(ns, 'path');
+  p1.setAttribute('d', 'M3 3l6 6M9 3l-6 6');
+  svg.appendChild(p1);
+  return svg;
+}
+
+function renderLinks() {
+  wrap.replaceChildren();
+  links.forEach((link, index) => {
+    const item = document.createElement('div');
+    item.className = 'link-item';
+
+    const a = document.createElement('a');
+    a.href = link.url;
+    // Nothing here opens in a new context, but if a tile is ever changed to,
+    // the opened page must not get a handle back to this one.
+    a.rel = 'noopener noreferrer';
+
+    const tile = document.createElement('span');
+    tile.className = 'tile';
+    tile.textContent = link.name[0].toUpperCase();
+
+    const label = document.createElement('span');
+    label.textContent = link.name;
+
+    a.append(tile, label);
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'link-remove';
+    removeBtn.title = 'Remove ' + link.name;
+    removeBtn.setAttribute('aria-label', 'Remove ' + link.name);
+    removeBtn.appendChild(createRemoveIcon());
+    removeBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      links.splice(index, 1);
+      saveLinks(links);
+      renderLinks();
+    });
+
+    item.append(a, removeBtn);
+    wrap.appendChild(item);
+  });
+}
+
+renderLinks();
