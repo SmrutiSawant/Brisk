@@ -498,7 +498,11 @@ function createTab(url = homeUrl(), { activate = true, isPrivate = false } = {})
   // --- wiring ---
   el.addEventListener('mousedown', (e) => {
     if (e.button === 1) { e.preventDefault(); closeTab(id); }  // middle-click closes
-    else if (e.button === 0) activateTab(id);
+    else if (e.button === 0) {
+      if (e.target.closest('.tab-close')) return;
+      activateTab(id);
+      startTabDrag(id, el, e);
+    }
   });
   closeEl.addEventListener('click', (e) => { e.stopPropagation(); closeTab(id); });
 
@@ -599,6 +603,7 @@ function activateTab(id) {
 }
 
 function closeTab(id) {
+  if (tabDrag && tabDrag.id === id) endTabDrag();
   const idx = tabs.findIndex((t) => t.id === id);
   if (idx === -1) return;
 
@@ -626,6 +631,71 @@ function closeTab(id) {
     activateTab(tabs[Math.min(idx, tabs.length - 1)].id);
   }
 }
+
+// Drag-and-drop tab reordering along #tabs. Updates both the DOM order and the
+// `tabs` array so Ctrl+Tab cycling and close-tab fallback follow the new order.
+let tabDrag = null;
+
+function startTabDrag(id, el, e) {
+  if (tabs.length < 2) return;
+  const rect = el.getBoundingClientRect();
+  tabDrag = {
+    id,
+    el,
+    startX: e.clientX,
+    grabOffset: e.clientX - rect.left,
+    dragging: false,
+  };
+}
+
+function swapTabOrder(fromIdx, toIdx) {
+  const [moved] = tabs.splice(fromIdx, 1);
+  tabs.splice(toIdx, 0, moved);
+}
+
+function endTabDrag() {
+  if (!tabDrag) return;
+  if (tabDrag.dragging) {
+    tabDrag.el.classList.remove('dragging');
+    tabDrag.el.style.transform = '';
+    document.body.classList.remove('dragging-tabs');
+  }
+  tabDrag = null;
+}
+
+window.addEventListener('mousemove', (e) => {
+  if (!tabDrag) return;
+  if (!tabDrag.dragging) {
+    if (Math.abs(e.clientX - tabDrag.startX) < 5) return;
+    tabDrag.dragging = true;
+    tabDrag.el.classList.add('dragging');
+    document.body.classList.add('dragging-tabs');
+  }
+
+  const { id, el, grabOffset } = tabDrag;
+  const containerLeft = tabsEl.getBoundingClientRect().left;
+  const maxLeft = Math.max(0, tabsEl.clientWidth - el.offsetWidth);
+  const desiredLeft = Math.max(0, Math.min(maxLeft, e.clientX - containerLeft - grabOffset));
+  const visualCenter = desiredLeft + el.offsetWidth / 2;
+
+  const idx = tabs.findIndex((t) => t.id === id);
+  if (idx === -1) { endTabDrag(); return; }
+
+  const prev = el.previousElementSibling;
+  const next = el.nextElementSibling;
+  if (prev && visualCenter < prev.offsetLeft + prev.offsetWidth / 2) {
+    tabsEl.insertBefore(el, prev);
+    swapTabOrder(idx, idx - 1);
+  } else if (next && visualCenter > next.offsetLeft + next.offsetWidth / 2) {
+    tabsEl.insertBefore(next, el);
+    swapTabOrder(idx, idx + 1);
+  }
+
+  el.style.transform = `translateX(${desiredLeft - el.offsetLeft}px)`;
+});
+
+window.addEventListener('mouseup', endTabDrag);
+window.addEventListener('blur', endTabDrag);
 
 // ---------------------------------------------------------------------------
 // Toolbar state
