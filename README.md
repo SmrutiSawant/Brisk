@@ -95,18 +95,6 @@ To keep website code separate from the browser itself:
 
 These checks help prevent a website or a modified settings file from gaining access to parts of the browser it shouldn't be able to control.
 
-### A Note on Browser Fingerprinting
-
-Brisk deliberately doesn't try to randomize browser fingerprints.
-
-Changing the user agent, randomizing canvas output, or pretending to be a different browser can sometimes make a browser easier to identify rather than harder. For example, claiming to be Firefox while actually behaving like Chromium creates an unusual combination of signals.
-
-Instead, Brisk keeps commonly shared browser information consistent and removes unnecessary identifying details.
-
-It also removes the `Brisk/0.1.0 Electron/32` tokens from the user agent so websites don't immediately identify it as this particular application.
-
-Proper fingerprinting protection, like the approach used by Tor Browser, requires much more extensive work to make users appear similar to one another. Brisk doesn't claim to solve that problem.
-
 ## Browsing Experience
 
 Brisk includes the basic features you'd expect from a desktop browser:
@@ -123,52 +111,6 @@ Brisk includes the basic features you'd expect from a desktop browser:
 - Custom window controls integrated into the tab strip.
 - **Screen & Tab Casting:** Cast the active tab, entire desktop screen, or browser window to Smart TVs, phones, tablets, or other computers across the local Wi-Fi with zero installation on the receiver. Features an embedded low-latency WebSocket/MJPEG stream server, instant QR code scanning, UPnP/DLNA and Google Cast discovery, and direct 1-click playback on DLNA Smart TVs.
 
-### Keyboard Shortcuts
-
-Shortcuts work even when you're interacting with a website inside a tab.
-
-| Shortcut | Action |
-|---|---|
-| `Ctrl+T` | Open a new tab |
-| `Ctrl+Shift+N` | Open a private tab |
-| `Ctrl+Shift+T` | Reopen the last closed tab |
-| `Ctrl+W` | Close current tab |
-| `Ctrl+L` | Focus the address bar |
-| `Ctrl+R` | Reload page |
-| `Ctrl+Shift+R` | Hard reload |
-| `Ctrl+D` | Bookmark / edit bookmark for current page |
-| `Ctrl+Shift+B` | Toggle bookmarks bar |
-| `Alt+C` / `Ctrl+Shift+K` | Cast screen or tab to other devices |
-| `Ctrl+Tab` | Switch to next tab |
-| `Ctrl+Shift+Tab` | Switch to previous tab |
-| `Alt+Left / Right` | Navigate back / forward |
-| `Ctrl+Shift+Del` | Clear browsing data |
-| `F11` | Toggle fullscreen |
-| `F12` | Open DevTools |
-
-F12 works for both the browser interface and the currently focused website.
-
-## Project Structure
-
-The project is split into a few main files, with each one handling a specific part of the browser.
-
-| File | Responsibility |
-|---|---|
-| `main.js` | Creates the application window, manages webviews, handles IPC, keyboard shortcuts, and popup restrictions |
-| `privacy.js` | Handles privacy settings, session security, request headers, permissions, HTTPS enforcement, DNS, and downloads |
-| `preload.js` | Provides a limited and secure bridge between the main process and browser interface |
-| `index.html` | Contains the browser interface, including the tab strip, toolbar, privacy panel, and styling |
-| `renderer.js` | Handles tabs, navigation, URL parsing, keyboard shortcuts, and the privacy panel |
-| `cast.js` | Implements screen and tab casting, local WebSocket/MJPEG streaming, QR code generation, and DLNA/Cast discovery |
-| `bookmarks.js` | Handles persistent bookmark storage, validation, querying, and live notifications |
-| `newtab.html` | Defines the custom new tab page |
-| `newtab.js` | Handles new tab functionality and quick links |
-| `ROADMAP.md` | Lists planned features and future improvements |
-
-One important design decision is keeping `main.js` and `privacy.js` separate. The main process manages the application window and browser behaviour, while `privacy.js` contains the logic responsible for protecting browsing sessions and user data.
-
-This makes the privacy-related code easier to find, review, and maintain.
-
 ## What's Not Implemented Yet
 
 Some features have been left out to keep the initial version manageable.
@@ -182,37 +124,6 @@ Some features have been left out to keep the initial version manageable.
 
 These can be added in future iterations. Persistent storage, for example, could be handled using `electron-store` or another suitable storage solution.
 
-## Things to Keep in Mind When Making Changes
-
-A few parts of the application depend on matching values or behaviour across multiple files. If you're modifying these areas, make sure the related code is updated as well.
-
-### Window Colours and Dimensions
-
-The following values need to stay consistent:
-
-- `titleBarOverlay` in `main.js` should match the tab strip background (`#e6e6e6`) and height (`40px`) in `index.html`.
-- Its `symbolColor` (`#111111`) should match the `--text` CSS variable.
-- The window's `backgroundColor` should match the page gutter colour (`#f7f7f7`).
-- `nativeTheme.themeSource` is set to `light`. Change it to `system` if you want the browser to follow the operating system's theme.
-- The tab strip uses `padding-right: 148px` to leave space for the native window controls.
-
-Changing one of these values without updating the others can make the interface look inconsistent.
-
-### Settings Validation
-
-All browser settings are stored in `settings.json` inside Electron's `userData` directory.
-
-Settings are loaded when the application starts and saved whenever something changes. Each setting is checked against its corresponding validator in `main.js`.
-
-If a setting doesn't pass validation, the browser uses its default value instead.
-
-Whenever you add a new setting, update both:
-
-- `DEFAULT_SETTINGS`
-- `VALIDATORS`
-
-If you forget to add a validator, the setting won't be accepted when the UI tries to save it.
-
 ### Private Browsing Configuration
 
 The `PRIVATE_PARTITION` value must match between `main.js` and `renderer.js`.
@@ -220,32 +131,6 @@ The `PRIVATE_PARTITION` value must match between `main.js` and `renderer.js`.
 The main process checks which partition a webview is allowed to use, while the renderer assigns the partition when creating a private tab.
 
 If these values don't match, private tabs may accidentally use the regular persistent session instead.
-
-### HTTPS Error Handling
-
-`NO_HTTPS_ERRORS` is another value that needs to stay consistent across both processes.
-
-Both `main.js` and `renderer.js` use this list to distinguish websites that genuinely don't support HTTPS from other network errors, such as being offline.
-
-If you update the list in one place, make sure to update the other too.
-
-### Keyboard Shortcuts
-
-Keyboard shortcuts are handled in two places because website tabs run in separate renderer processes.
-
-- `before-input-event` in `main.js` catches keyboard input from the currently focused webview.
-- The window keyboard listener in `renderer.js` handles shortcuts when the browser interface has focus.
-
-Both paths use the same `runAction` logic to perform the actual action.
-
-When adding a shortcut, update:
-
-- `matchShortcut` in `main.js`
-- `shortcutFor` in `renderer.js`
-
-Also, if an action needs to interact with the browser UI, add it to `FOCUS_UI` in `main.js` so the application window receives focus first.
-
-The main process only forwards shortcuts when the focused webContents is a webview. This prevents shortcuts from being executed twice when the browser interface already has focus.
 
 ### Ad Blocker and Request Listeners
 
@@ -277,32 +162,6 @@ If the third-party cookie restrictions suddenly stop working, this is one of the
 
 Tracking parameter removal is handled separately in `renderer.js` because the ad blocker already owns the `onBeforeRequest` event.
 
-### HTTPS Enforcement
-
-HTTPS enforcement is implemented in both `main.js` and `renderer.js`.
-
-This is intentional because Electron's `will-navigate` event doesn't cover every navigation started programmatically.
-
-- `main.js` handles navigation initiated by websites, such as link clicks and redirects.
-- `renderer.js` handles navigation initiated by the user, such as entering a URL in the address bar or opening a new tab.
-
-Both processes also maintain the HTTPS exception list. When a user chooses to continue to a site without HTTPS, the exception is added to both lists.
-
-Keeping these two paths in sync ensures that HTTPS protection works regardless of how a page is opened.
-
-### Webview Visibility
-
-Avoid setting `display: none` directly on a `<webview>` element.
-
-Electron relies on the webview's layout behaviour to size the guest page correctly. Hiding it this way can cause rendering and sizing problems.
-
-Instead, each webview is placed inside a `.view-wrap` container, and the container's visibility is changed when switching tabs.
-
-## Known Trade-off: Webview vs WebContentsView
-
-Brisk currently uses Electron's `<webview>` element because it makes tab management relatively straightforward.
-
-Electron recommends considering `WebContentsView` for applications that need more control over embedded content.
 
 With `WebContentsView`, tab management and positioning have to be handled from the main process, including manually updating the position and size of each view.
 
