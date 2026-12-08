@@ -100,18 +100,41 @@ function saveLinks(links) {
 let links = loadLinks();
 const wrap = document.getElementById('links');
 
-function createRemoveIcon() {
+function createDotsIcon() {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('aria-hidden', 'true');
-  const p1 = document.createElementNS(ns, 'path');
-  p1.setAttribute('d', 'M3 3l6 6M9 3l-6 6');
-  svg.appendChild(p1);
+  for (const cy of [3.5, 8, 12.5]) {
+    const dot = document.createElementNS(ns, 'circle');
+    dot.setAttribute('cx', '8');
+    dot.setAttribute('cy', String(cy));
+    dot.setAttribute('r', '1.3');
+    svg.appendChild(dot);
+  }
   return svg;
 }
 
+function closeOpenMenu() {
+  const open = wrap.querySelector('.link-item.menu-open');
+  if (!open) return;
+  open.classList.remove('menu-open');
+  const btn = open.querySelector('.link-menu-btn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+  const menu = open.querySelector('.link-menu');
+  if (menu) menu.remove();
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.link-item.menu-open')) closeOpenMenu();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeOpenMenu();
+});
+
 function renderLinks() {
+  closeOpenMenu();
   wrap.replaceChildren();
   links.forEach((link, index) => {
     const item = document.createElement('div');
@@ -132,21 +155,49 @@ function renderLinks() {
 
     a.append(tile, label);
 
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'link-remove';
-    removeBtn.title = 'Remove ' + link.name;
-    removeBtn.setAttribute('aria-label', 'Remove ' + link.name);
-    removeBtn.appendChild(createRemoveIcon());
-    removeBtn.addEventListener('click', (e) => {
+    const menuBtn = document.createElement('button');
+    menuBtn.type = 'button';
+    menuBtn.className = 'link-menu-btn';
+    menuBtn.title = 'More actions for ' + link.name;
+    menuBtn.setAttribute('aria-label', 'More actions for ' + link.name);
+    menuBtn.setAttribute('aria-haspopup', 'menu');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.appendChild(createDotsIcon());
+
+    menuBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      links.splice(index, 1);
-      saveLinks(links);
-      renderLinks();
+
+      const wasOpen = item.classList.contains('menu-open');
+      closeOpenMenu();
+      if (wasOpen) return;
+
+      item.classList.add('menu-open');
+      menuBtn.setAttribute('aria-expanded', 'true');
+
+      const menu = document.createElement('div');
+      menu.className = 'link-menu';
+      menu.setAttribute('role', 'menu');
+
+      const removeItem = document.createElement('button');
+      removeItem.type = 'button';
+      removeItem.className = 'link-menu-item';
+      removeItem.setAttribute('role', 'menuitem');
+      removeItem.textContent = 'Remove';
+      removeItem.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        links.splice(index, 1);
+        saveLinks(links);
+        renderLinks();
+      });
+
+      menu.appendChild(removeItem);
+      item.appendChild(menu);
+      removeItem.focus();
     });
 
-    item.append(a, removeBtn);
+    item.append(a, menuBtn);
     wrap.appendChild(item);
   });
 }
