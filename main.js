@@ -574,7 +574,7 @@ function matchShortcut(input) {
 
   if (ctrl && !input.alt) {
     if (key === 't') return { action: input.shift ? 'reopen-tab' : 'new-tab' };
-    if (key === 'n' && input.shift) return { action: 'new-private-tab' };
+    if (key === 'n') return { action: input.shift ? 'new-private-tab' : 'new-window' };
     if (key === 'w') return { action: 'close-tab' };
     if (key === 'l') return { action: 'focus-omnibox' };
     if (key === 'r') return { action: input.shift ? 'hard-reload' : 'reload' };

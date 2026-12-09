@@ -756,12 +756,8 @@ backBtn.addEventListener('click', () => { try { activeTab().view.goBack(); } cat
 forwardBtn.addEventListener('click', () => { try { activeTab().view.goForward(); } catch {} });
 homeBtn.addEventListener('click', () => navigate(homeUrl()));
 newTabBtn.addEventListener('click', () => {
-  if (API.openNewWindow) {
-    API.openNewWindow();
-  } else {
-    createTab(homeUrl());
-    urlInput.focus();
-  }
+  createTab(homeUrl());
+  urlInput.focus();
 });
 
 reloadBtn.addEventListener('click', () => {
@@ -788,6 +784,8 @@ urlInput.addEventListener('keydown', (e) => {
 
 const ACTIONS = {
   'new-tab': () => { createTab(homeUrl()); urlInput.focus(); },
+
+  'new-window': () => { if (API.openNewWindow) API.openNewWindow(); },
 
   'new-private-tab': () => { createTab(homeUrl(), { isPrivate: true }); urlInput.focus(); },
 
@@ -849,7 +847,7 @@ function shortcutFor(e) {
 
   if (ctrl && !e.altKey) {
     if (key === 't') return [e.shiftKey ? 'reopen-tab' : 'new-tab'];
-    if (key === 'n' && e.shiftKey) return ['new-private-tab'];
+    if (key === 'n') return [e.shiftKey ? 'new-private-tab' : 'new-window'];
     if (key === 'w') return ['close-tab'];
     if (key === 'l') return ['focus-omnibox'];
     if (key === 'r') return [e.shiftKey ? 'hard-reload' : 'reload'];
