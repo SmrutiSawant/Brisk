@@ -154,7 +154,9 @@
     border-radius: 3px;
     object-fit: contain;
   }
-  .favicon.blank { background: var(--border); }
+  .favicon.blank {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235f5f5f' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
+  }
 
   .spinner {
     width: 16px; height: 16px;
@@ -1339,7 +1341,9 @@
   .tab.private.active { background: var(--text); }
   .tab.private.active .tab-title,
   .tab.private.active .tab-close { color: var(--tab-active); }
-  .tab.private .favicon.blank { background: var(--text-dim); }
+  .tab.private.active .favicon.blank {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d4d4d4' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
+  }
   .tab.private .mask {
     flex: 0 0 13px;
     width: 13px; height: 13px;
