@@ -187,6 +187,8 @@ const bmPopupDone         = document.getElementById('bmpopupdone');
 const castBtnEl   = document.getElementById('castbtn');
 const castDotEl   = document.getElementById('castdot');
 const castPanelEl = document.getElementById('castpanel');
+const aiBtnEl     = document.getElementById('aibtn');
+const aiSidebarEl = document.getElementById('aisidebar');
 const bmContextMenu       = document.getElementById('bmcontextmenu');
 const bmCtxOpen           = document.getElementById('bmctxopen');
 const bmCtxNewTab         = document.getElementById('bmctxnewtab');
@@ -825,6 +827,7 @@ const ACTIONS = {
   'toggle-bookmark': () => toggleBookmarkCurrentTab(),
   'toggle-bookmarks-bar': () => toggleBookmarksBar(),
   'toggle-cast': () => toggleCastPanel(),
+  'toggle-ai': () => toggleAiSidebar(),
 };
 
 // Moving to a different tab should put the caret in that page, so the next
@@ -854,6 +857,7 @@ function shortcutFor(e) {
     if (key === 'd') return ['toggle-bookmark'];
     if (key === 'b' && e.shiftKey) return ['toggle-bookmarks-bar'];
     if (key === 'k' && e.shiftKey) return ['toggle-cast'];
+    if (key === 'a' && e.shiftKey) return ['toggle-ai'];
     if (key === 'tab') return ['cycle-tab', { step: e.shiftKey ? -1 : 1 }];
     if (key === 'delete' && e.shiftKey) return ['clear-data'];
   }
@@ -862,6 +866,7 @@ function shortcutFor(e) {
     if (key === 'arrowleft') return ['back'];
     if (key === 'arrowright') return ['forward'];
     if (key === 'c') return ['toggle-cast'];
+    if (key === 'a') return ['toggle-ai'];
   }
 
   return null;
@@ -2243,6 +2248,7 @@ function syncCastButton() {
 }
 
 function syncCastActiveTab() {
+  if (typeof updateAiContextBar === 'function') updateAiContextBar();
   if (!API.setCastActiveTab) return;
   const tab = activeTab();
   if (!tab) return;
@@ -2952,6 +2958,828 @@ if (API.onCastDevicesChanged) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// AI Assistant Sidebar
+// ---------------------------------------------------------------------------
+let aiConfig = {
+  provider: 'ollama',
+  baseUrl: 'http://localhost:11434',
+  model: 'llama3.2',
+  systemPrompt: '',
+  includePageContext: true,
+  hasApiKey: false,
+  apiKeyHint: '',
+  defaults: {
+    ollama: { baseUrl: 'http://localhost:11434', model: 'llama3.2' },
+    openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet-latest' },
+    gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
+    custom: { baseUrl: 'http://localhost:1234/v1', model: 'local-model' },
+  },
+};
+let aiViewMode = 'chat'; // 'chat' | 'settings'
+let aiMessages = []; // { id, role: 'user'|'assistant', content, error?: boolean }
+let aiStreamingRequestId = null;
+let aiStreamingMsgId = null;
+let aiAvailableModels = [];
+let aiSettingsStatus = '';
+let aiDom = null;
+
+function isAiOpen() {
+  return Boolean(aiSidebarEl && aiSidebarEl.classList.contains('open'));
+}
+
+function toggleAiSidebar() {
+  if (!aiSidebarEl) return;
+  if (isAiOpen()) {
+    closeAiSidebar();
+  } else {
+    openAiSidebar();
+  }
+}
+
+function openAiSidebar() {
+  if (!aiSidebarEl) return;
+  closePrivacyPanel();
+  closeExtensionsPanel();
+  closeBookmarksPanel();
+  closeCastPanel();
+  aiSidebarEl.classList.add('open');
+  if (aiBtnEl) aiBtnEl.classList.add('open');
+  renderAiSidebar();
+  if (aiViewMode === 'chat' && aiDom && aiDom.textarea) {
+    setTimeout(() => aiDom.textarea.focus(), 20);
+  }
+}
+
+function closeAiSidebar() {
+  if (!aiSidebarEl) return;
+  aiSidebarEl.classList.remove('open');
+  if (aiBtnEl) aiBtnEl.classList.remove('open');
+}
+
+function makeAiSvg(pathD) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', pathD);
+  svg.appendChild(p);
+  return svg;
+}
+
+function aiActivePageInfo() {
+  const tab = activeTab();
+  if (!tab) return { hasPage: false, host: '', title: '', url: '', isPrivate: false };
+  const url = tab.url || '';
+  const isHttp = /^https?:\/\//i.test(url);
+  let host = '';
+  if (isHttp) {
+    try { host = new URL(url).hostname; } catch {}
+  }
+  return {
+    hasPage: isHttp,
+    host,
+    title: tab.title || host || 'Current page',
+    url,
+    isPrivate: Boolean(tab.isPrivate),
+  };
+}
+
+function updateAiContextBar() {
+  if (!aiDom || !aiDom.ctxLabel) return;
+  const info = aiActivePageInfo();
+  aiDom.ctxLabel.textContent = '';
+  if (info.hasPage) {
+    aiDom.ctxLabel.append('Page context: ');
+    const hostSpan = document.createElement('span');
+    hostSpan.className = 'ai-ctx-host';
+    hostSpan.textContent = info.host || info.title;
+    aiDom.ctxLabel.appendChild(hostSpan);
+  } else {
+    aiDom.ctxLabel.textContent = 'No web page active';
+  }
+  if (aiDom.ctxPrivate) {
+    aiDom.ctxPrivate.style.display = info.isPrivate ? '' : 'none';
+  }
+}
+
+async function extractActivePageContext() {
+  const tab = activeTab();
+  if (!tab || !tab.view) return null;
+  const info = aiActivePageInfo();
+  if (!info.hasPage) return null;
+
+  try {
+    const extracted = await tab.view.executeJavaScript(`(() => {
+      const sel = (window.getSelection && window.getSelection().toString()) || '';
+      const main = document.querySelector('article, main, [role="main"]') || document.body;
+      const text = main ? (main.innerText || main.textContent || '') : '';
+      return {
+        title: document.title || '',
+        url: location.href || '',
+        selection: sel.trim().slice(0, 4000),
+        text: text.replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 12000),
+      };
+    })()`, false);
+    return extracted || { title: info.title, url: info.url, selection: '', text: '' };
+  } catch {
+    return { title: info.title, url: info.url, selection: '', text: '' };
+  }
+}
+
+function appendInlineMarkdown(parent, text) {
+  // Parse inline `code`, **bold**, *italic*, and [label](https://...) safely via DOM nodes
+  const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  let last = 0;
+  let match;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > last) {
+      parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+    }
+    const tok = match[0];
+    if (tok.startsWith('`') && tok.endsWith('`')) {
+      const code = document.createElement('code');
+      code.textContent = tok.slice(1, -1);
+      parent.appendChild(code);
+    } else if (tok.startsWith('**') && tok.endsWith('**')) {
+      const strong = document.createElement('strong');
+      strong.textContent = tok.slice(2, -2);
+      parent.appendChild(strong);
+    } else if (tok.startsWith('*') && tok.endsWith('*')) {
+      const em = document.createElement('em');
+      em.textContent = tok.slice(1, -1);
+      parent.appendChild(em);
+    } else if (tok.startsWith('[')) {
+      const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(tok);
+      if (linkMatch) {
+        const a = document.createElement('a');
+        a.className = 'ai-link';
+        a.textContent = linkMatch[1];
+        a.title = linkMatch[2];
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          createTab(linkMatch[2]);
+        });
+        parent.appendChild(a);
+      } else {
+        parent.appendChild(document.createTextNode(tok));
+      }
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < text.length) {
+    parent.appendChild(document.createTextNode(text.slice(last)));
+  }
+}
+
+function renderAiMarkdown(container, markdown) {
+  container.textContent = '';
+  const source = String(markdown || '');
+  if (!source) {
+    const p = document.createElement('p');
+    p.textContent = '…';
+    container.appendChild(p);
+    return;
+  }
+
+  // Split by fenced code blocks ```lang ... ```
+  const segments = source.split(/(```[\s\S]*?```|```[\s\S]*$)/g);
+  for (const seg of segments) {
+    if (!seg) continue;
+    if (seg.startsWith('```')) {
+      const firstNl = seg.indexOf('\n');
+      const lang = firstNl === -1 ? '' : seg.slice(3, firstNl).trim();
+      let codeBody = firstNl === -1 ? seg.slice(3) : seg.slice(firstNl + 1);
+      if (codeBody.endsWith('```')) codeBody = codeBody.slice(0, -3);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'ai-code-wrap';
+      const head = document.createElement('div');
+      head.className = 'ai-code-head';
+      const langSpan = document.createElement('span');
+      langSpan.textContent = lang || 'code';
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'ai-code-copy';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(codeBody).catch(() => {});
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+      });
+      head.append(langSpan, copyBtn);
+
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = codeBody.replace(/\n$/, '');
+      pre.appendChild(code);
+      wrap.append(head, pre);
+      container.appendChild(wrap);
+      continue;
+    }
+
+    const lines = seg.split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+
+      const heading = /^(#{1,3})\s+(.+)$/.exec(line);
+      if (heading) {
+        const tag = `h${heading[1].length}`;
+        const h = document.createElement(tag);
+        appendInlineMarkdown(h, heading[2]);
+        container.appendChild(h);
+        i++;
+        continue;
+      }
+
+      if (line.startsWith('> ')) {
+        const bq = document.createElement('blockquote');
+        const quoteLines = [];
+        while (i < lines.length && lines[i].startsWith('> ')) {
+          quoteLines.push(lines[i].slice(2));
+          i++;
+        }
+        appendInlineMarkdown(bq, quoteLines.join(' '));
+        container.appendChild(bq);
+        continue;
+      }
+
+      if (/^\s*[-*]\s+/.test(line)) {
+        const ul = document.createElement('ul');
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          appendInlineMarkdown(li, lines[i].replace(/^\s*[-*]\s+/, ''));
+          ul.appendChild(li);
+          i++;
+        }
+        container.appendChild(ul);
+        continue;
+      }
+
+      if (/^\s*\d+\.\s+/.test(line)) {
+        const ol = document.createElement('ol');
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          const li = document.createElement('li');
+          appendInlineMarkdown(li, lines[i].replace(/^\s*\d+\.\s+/, ''));
+          ol.appendChild(li);
+          i++;
+        }
+        container.appendChild(ol);
+        continue;
+      }
+
+      const paraLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^(#{1,3})\s+/.test(lines[i]) &&
+        !lines[i].startsWith('> ') &&
+        !/^\s*[-*]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i])
+      ) {
+        paraLines.push(lines[i]);
+        i++;
+      }
+      const p = document.createElement('p');
+      appendInlineMarkdown(p, paraLines.join(' '));
+      container.appendChild(p);
+    }
+  }
+}
+
+function renderAiMessages() {
+  if (!aiDom || !aiDom.messagesEl) return;
+  const listEl = aiDom.messagesEl;
+  listEl.textContent = '';
+
+  if (aiMessages.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-empty';
+
+    const icon = document.createElement('div');
+    icon.className = 'ai-empty-icon';
+    icon.appendChild(makeAiSvg('M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2z'));
+
+    const h3 = document.createElement('h3');
+    h3.textContent = 'Brisk AI Assistant';
+
+    const p = document.createElement('p');
+    p.textContent = `Using ${aiConfig.provider} (${aiConfig.model}). Ask anything or summarize the current page.`;
+
+    const chips = document.createElement('div');
+    chips.className = 'ai-quick-actions';
+    for (const action of [
+      { label: 'Summarize page', prompt: 'Summarize the main points of this page clearly and concisely.', needsPage: true },
+      { label: 'Key takeaways', prompt: 'List the key takeaways from this page as bullet points.', needsPage: true },
+      { label: 'Explain selection', prompt: 'Explain the selected text in simple terms.', needsPage: true },
+      { label: 'Translate to English', prompt: 'Translate the key content or selected text into clear English.', needsPage: true },
+    ]) {
+      const chip = document.createElement('button');
+      chip.className = 'ai-chip';
+      chip.textContent = action.label;
+      chip.addEventListener('click', () => sendAiPrompt(action.prompt, { forcePageContext: action.needsPage }));
+      chips.appendChild(chip);
+    }
+
+    empty.append(icon, h3, p, chips);
+    listEl.appendChild(empty);
+    return;
+  }
+
+  for (const msg of aiMessages) {
+    const row = document.createElement('div');
+    row.className = `ai-msg ${msg.role}${msg.error ? ' error' : ''}`;
+    row.dataset.msgId = msg.id;
+
+    const roleEl = document.createElement('div');
+    roleEl.className = 'ai-msg-role';
+    roleEl.textContent = msg.role === 'user' ? 'You' : 'Brisk AI';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'ai-bubble';
+    if (msg.role === 'user') {
+      bubble.textContent = msg.content;
+    } else {
+      renderAiMarkdown(bubble, msg.content);
+    }
+
+    row.append(roleEl, bubble);
+
+    if (msg.role === 'assistant' && msg.id !== aiStreamingMsgId && msg.content) {
+      const actions = document.createElement('div');
+      actions.className = 'ai-msg-actions';
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'ai-msg-action';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(msg.content).catch(() => {});
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+      });
+      actions.appendChild(copyBtn);
+      row.appendChild(actions);
+    }
+
+    listEl.appendChild(row);
+  }
+
+  listEl.scrollTop = listEl.scrollHeight;
+}
+
+function updateStreamingBubble(msgId, text) {
+  if (!aiDom || !aiDom.messagesEl) return;
+  const row = aiDom.messagesEl.querySelector(`[data-msg-id="${msgId}"]`);
+  if (!row) return;
+  const bubble = row.querySelector('.ai-bubble');
+  if (bubble) renderAiMarkdown(bubble, text);
+  aiDom.messagesEl.scrollTop = aiDom.messagesEl.scrollHeight;
+}
+
+function syncAiComposerButtons() {
+  if (!aiDom || !aiDom.sendBtn) return;
+  if (aiStreamingRequestId) {
+    aiDom.sendBtn.textContent = 'Stop';
+    aiDom.sendBtn.className = 'ai-send-btn stop';
+    aiDom.sendBtn.disabled = false;
+  } else {
+    aiDom.sendBtn.textContent = 'Send';
+    aiDom.sendBtn.className = 'ai-send-btn';
+    aiDom.sendBtn.disabled = false;
+  }
+}
+
+async function sendAiPrompt(overrideText, opts = {}) {
+  if (!API.sendAiMessage) return;
+  if (aiStreamingRequestId) {
+    API.abortAiRequest(aiStreamingRequestId);
+    return;
+  }
+
+  const rawText = typeof overrideText === 'string'
+    ? overrideText
+    : (aiDom && aiDom.textarea ? aiDom.textarea.value : '');
+  const text = rawText.trim();
+  if (!text) return;
+
+  if (aiViewMode !== 'chat') {
+    aiViewMode = 'chat';
+    renderAiSidebar();
+  }
+
+  if (aiDom && aiDom.textarea && typeof overrideText !== 'string') {
+    aiDom.textarea.value = '';
+    aiDom.textarea.style.height = 'auto';
+  }
+
+  const userMsg = { id: `u_${Date.now()}`, role: 'user', content: text };
+  const assistantId = `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const assistantMsg = { id: assistantId, role: 'assistant', content: '' };
+
+  aiMessages.push(userMsg, assistantMsg);
+  const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  aiStreamingRequestId = requestId;
+  aiStreamingMsgId = assistantId;
+
+  renderAiMessages();
+  syncAiComposerButtons();
+
+  let pageContext = null;
+  if (aiConfig.includePageContext || opts.forcePageContext) {
+    pageContext = await extractActivePageContext();
+  }
+
+  const history = aiMessages
+    .filter((m) => m.id !== assistantId && !m.error)
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  const res = await API.sendAiMessage({
+    requestId,
+    messages: history,
+    pageContext,
+  });
+
+  if (!res || !res.ok) {
+    assistantMsg.content = (res && res.error) || 'Failed to start AI request.';
+    assistantMsg.error = true;
+    aiStreamingRequestId = null;
+    aiStreamingMsgId = null;
+    renderAiMessages();
+    syncAiComposerButtons();
+  }
+}
+
+function renderAiSettings(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-settings';
+
+  // Provider
+  const provField = document.createElement('div');
+  provField.className = 'ai-field';
+  const provLabel = document.createElement('label');
+  provLabel.textContent = 'Provider';
+  const provSelect = document.createElement('select');
+  for (const [val, label] of [
+    ['ollama', 'Ollama (Local, Private)'],
+    ['openai', 'OpenAI'],
+    ['anthropic', 'Anthropic (Claude)'],
+    ['gemini', 'Google Gemini'],
+    ['custom', 'Custom (OpenAI-compatible)'],
+  ]) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = label;
+    if (aiConfig.provider === val) opt.selected = true;
+    provSelect.appendChild(opt);
+  }
+  provField.append(provLabel, provSelect);
+
+  // Base URL
+  const urlField = document.createElement('div');
+  urlField.className = 'ai-field';
+  const urlLabel = document.createElement('label');
+  urlLabel.textContent = 'Base URL';
+  const urlInputEl = document.createElement('input');
+  urlInputEl.type = 'text';
+  urlInputEl.value = aiConfig.baseUrl || '';
+  urlInputEl.spellcheck = false;
+  urlField.append(urlLabel, urlInputEl);
+
+  // Model
+  const modelField = document.createElement('div');
+  modelField.className = 'ai-field';
+  const modelLabel = document.createElement('label');
+  modelLabel.textContent = 'Model';
+  const modelRow = document.createElement('div');
+  modelRow.className = 'ai-field-row';
+  const modelInput = document.createElement('input');
+  modelInput.type = 'text';
+  modelInput.value = aiConfig.model || '';
+  modelInput.spellcheck = false;
+  const fetchModelsBtn = document.createElement('button');
+  fetchModelsBtn.className = 'ai-btn';
+  fetchModelsBtn.textContent = 'Fetch';
+  fetchModelsBtn.title = 'Fetch available models';
+  modelRow.append(modelInput, fetchModelsBtn);
+
+  const modelSuggestions = document.createElement('div');
+  modelSuggestions.className = 'ai-quick-actions';
+  modelSuggestions.style.padding = '4px 0 0';
+
+  function renderModelChips() {
+    modelSuggestions.textContent = '';
+    for (const m of aiAvailableModels.slice(0, 6)) {
+      const chip = document.createElement('button');
+      chip.className = 'ai-chip';
+      chip.textContent = m;
+      chip.addEventListener('click', () => { modelInput.value = m; });
+      modelSuggestions.appendChild(chip);
+    }
+  }
+  renderModelChips();
+  modelField.append(modelLabel, modelRow, modelSuggestions);
+
+  // API Key
+  const keyField = document.createElement('div');
+  keyField.className = 'ai-field';
+  const keyLabel = document.createElement('label');
+  keyLabel.textContent = 'API Key';
+  const keyRow = document.createElement('div');
+  keyRow.className = 'ai-field-row';
+  const keyInput = document.createElement('input');
+  keyInput.type = 'password';
+  keyInput.placeholder = aiConfig.hasApiKey
+    ? `Saved (${aiConfig.apiKeyHint}) — enter to replace`
+    : 'Not required for local Ollama';
+  const clearKeyBtn = document.createElement('button');
+  clearKeyBtn.className = 'ai-btn';
+  clearKeyBtn.textContent = 'Clear';
+  clearKeyBtn.style.display = aiConfig.hasApiKey ? '' : 'none';
+  let clearApiKey = false;
+  clearKeyBtn.addEventListener('click', () => {
+    clearApiKey = true;
+    keyInput.value = '';
+    keyInput.placeholder = 'Key will be cleared on Save';
+  });
+  keyRow.append(keyInput, clearKeyBtn);
+  const keyHint = document.createElement('small');
+  keyHint.textContent = 'Stored locally in user data (encrypted via OS keyring when available).';
+  keyField.append(keyLabel, keyRow, keyHint);
+
+  // System Prompt
+  const sysField = document.createElement('div');
+  sysField.className = 'ai-field';
+  const sysLabel = document.createElement('label');
+  sysLabel.textContent = 'System Instructions';
+  const sysInput = document.createElement('textarea');
+  sysInput.rows = 3;
+  sysInput.value = aiConfig.systemPrompt || '';
+  sysField.append(sysLabel, sysInput);
+
+  // Actions + Status
+  const actionRow = document.createElement('div');
+  actionRow.className = 'ai-field-row';
+  const testBtn = document.createElement('button');
+  testBtn.className = 'ai-btn';
+  testBtn.textContent = 'Test Connection';
+  const saveBtn = document.createElement('button');
+  saveBtn.className = 'ai-btn primary';
+  saveBtn.textContent = 'Save Settings';
+  actionRow.append(testBtn, saveBtn);
+
+  const statusEl = document.createElement('div');
+  statusEl.className = 'ai-status-msg';
+  statusEl.style.display = aiSettingsStatus ? '' : 'none';
+  statusEl.textContent = aiSettingsStatus;
+
+  provSelect.addEventListener('change', () => {
+    const p = provSelect.value;
+    const def = (aiConfig.defaults && aiConfig.defaults[p]) || {};
+    if (def.baseUrl) urlInputEl.value = def.baseUrl;
+    if (def.model) modelInput.value = def.model;
+    aiAvailableModels = [];
+    renderModelChips();
+  });
+
+  async function saveCurrentSettings() {
+    if (!API.saveAiConfig) return null;
+    const patch = {
+      provider: provSelect.value,
+      baseUrl: urlInputEl.value.trim(),
+      model: modelInput.value.trim(),
+      systemPrompt: sysInput.value.trim(),
+      clearApiKey,
+    };
+    if (keyInput.value.trim()) patch.apiKey = keyInput.value.trim();
+    const updated = await API.saveAiConfig(patch);
+    if (updated) aiConfig = updated;
+    clearApiKey = false;
+    keyInput.value = '';
+    return updated;
+  }
+
+  fetchModelsBtn.addEventListener('click', async () => {
+    await saveCurrentSettings();
+    if (!API.listAiModels) return;
+    fetchModelsBtn.disabled = true;
+    const res = await API.listAiModels();
+    fetchModelsBtn.disabled = false;
+    if (res && res.ok && Array.isArray(res.models)) {
+      aiAvailableModels = res.models;
+      renderModelChips();
+      aiSettingsStatus = res.models.length
+        ? `Found ${res.models.length} model${res.models.length === 1 ? '' : 's'}.`
+        : 'No models returned by endpoint.';
+    } else {
+      aiSettingsStatus = (res && res.error) ? `Model fetch failed: ${res.error}` : 'Could not fetch models.';
+    }
+    statusEl.style.display = '';
+    statusEl.textContent = aiSettingsStatus;
+  });
+
+  testBtn.addEventListener('click', async () => {
+    await saveCurrentSettings();
+    if (!API.testAiConnection) return;
+    testBtn.disabled = true;
+    statusEl.style.display = '';
+    statusEl.textContent = 'Testing connection…';
+    const res = await API.testAiConnection();
+    testBtn.disabled = false;
+    aiSettingsStatus = (res && res.message) || 'Test complete.';
+    statusEl.textContent = aiSettingsStatus;
+  });
+
+  saveBtn.addEventListener('click', async () => {
+    await saveCurrentSettings();
+    aiSettingsStatus = 'Settings saved.';
+    aiViewMode = 'chat';
+    renderAiSidebar();
+  });
+
+  wrap.append(provField, urlField, modelField, keyField, sysField, actionRow, statusEl);
+  container.appendChild(wrap);
+}
+
+function renderAiSidebar() {
+  if (!aiSidebarEl) return;
+  aiSidebarEl.textContent = '';
+
+  // Header
+  const head = document.createElement('div');
+  head.className = 'ai-head';
+
+  const title = document.createElement('div');
+  title.className = 'ai-head-title';
+  title.appendChild(makeAiSvg('M12 2l2.1 5.9L20 10l-5.9 2.1L12 18l-2.1-5.9L4 10l5.9-2.1L12 2z'));
+  const titleText = document.createElement('span');
+  titleText.textContent = 'AI Assistant';
+  const badge = document.createElement('span');
+  badge.className = 'ai-model-badge';
+  badge.textContent = aiConfig.model || aiConfig.provider;
+  badge.title = `${aiConfig.provider}: ${aiConfig.model}`;
+  title.append(titleText, badge);
+
+  const newChatBtn = document.createElement('button');
+  newChatBtn.className = 'ai-icon-btn';
+  newChatBtn.title = 'New chat';
+  newChatBtn.appendChild(makeAiSvg('M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'));
+  newChatBtn.addEventListener('click', () => {
+    if (aiStreamingRequestId && API.abortAiRequest) {
+      API.abortAiRequest(aiStreamingRequestId);
+    }
+    aiStreamingRequestId = null;
+    aiStreamingMsgId = null;
+    aiMessages = [];
+    aiViewMode = 'chat';
+    renderAiSidebar();
+  });
+
+  const settingsBtn = document.createElement('button');
+  settingsBtn.className = 'ai-icon-btn' + (aiViewMode === 'settings' ? ' active' : '');
+  settingsBtn.title = 'AI Settings';
+  settingsBtn.appendChild(makeAiSvg('M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.26.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z'));
+  settingsBtn.addEventListener('click', () => {
+    aiSettingsStatus = '';
+    aiViewMode = aiViewMode === 'settings' ? 'chat' : 'settings';
+    renderAiSidebar();
+  });
+
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'ai-icon-btn';
+  closeBtn.title = 'Close AI Assistant (Alt+A)';
+  closeBtn.appendChild(makeAiSvg('M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z'));
+  closeBtn.addEventListener('click', closeAiSidebar);
+
+  head.append(title, newChatBtn, settingsBtn, closeBtn);
+  aiSidebarEl.appendChild(head);
+
+  if (aiViewMode === 'settings') {
+    aiDom = null;
+    renderAiSettings(aiSidebarEl);
+    return;
+  }
+
+  // Context bar
+  const ctxBar = document.createElement('div');
+  ctxBar.className = 'ai-context-bar';
+  const ctxToggle = document.createElement('label');
+  ctxToggle.className = 'ai-ctx-toggle';
+  const ctxCheck = document.createElement('input');
+  ctxCheck.type = 'checkbox';
+  ctxCheck.checked = Boolean(aiConfig.includePageContext);
+  ctxCheck.addEventListener('change', async () => {
+    aiConfig.includePageContext = ctxCheck.checked;
+    if (API.saveAiConfig) {
+      const updated = await API.saveAiConfig({ includePageContext: ctxCheck.checked });
+      if (updated) aiConfig = updated;
+    }
+  });
+  const ctxLabel = document.createElement('span');
+  ctxLabel.className = 'ai-ctx-label';
+  const ctxPrivate = document.createElement('span');
+  ctxPrivate.className = 'ai-ctx-private';
+  ctxPrivate.textContent = 'Private tab';
+  ctxToggle.append(ctxCheck, ctxLabel);
+  ctxBar.append(ctxToggle, ctxPrivate);
+
+  // Messages area
+  const messagesEl = document.createElement('div');
+  messagesEl.className = 'ai-messages';
+
+  // Composer
+  const composer = document.createElement('div');
+  composer.className = 'ai-composer';
+  const inputRow = document.createElement('div');
+  inputRow.className = 'ai-input-row';
+  const textarea = document.createElement('textarea');
+  textarea.className = 'ai-textarea';
+  textarea.rows = 1;
+  textarea.placeholder = 'Ask about this page or anything…';
+  textarea.addEventListener('input', () => {
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
+  });
+  textarea.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendAiPrompt();
+    }
+  });
+
+  const sendBtn = document.createElement('button');
+  sendBtn.className = 'ai-send-btn';
+  sendBtn.textContent = 'Send';
+  sendBtn.addEventListener('click', () => sendAiPrompt());
+
+  inputRow.append(textarea, sendBtn);
+  composer.appendChild(inputRow);
+
+  aiSidebarEl.append(ctxBar, messagesEl, composer);
+  aiDom = { ctxLabel, ctxPrivate, messagesEl, textarea, sendBtn };
+
+  updateAiContextBar();
+  renderAiMessages();
+  syncAiComposerButtons();
+}
+
+async function initAiAssistant() {
+  if (aiBtnEl) {
+    aiBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleAiSidebar();
+    });
+  }
+
+  if (API.getAiConfig) {
+    try {
+      const cfg = await API.getAiConfig();
+      if (cfg) aiConfig = cfg;
+    } catch {}
+  }
+
+  if (API.onAiStreamChunk) {
+    API.onAiStreamChunk(({ requestId, delta }) => {
+      if (requestId !== aiStreamingRequestId || !aiStreamingMsgId) return;
+      const msg = aiMessages.find((m) => m.id === aiStreamingMsgId);
+      if (!msg) return;
+      msg.content += delta;
+      updateStreamingBubble(msg.id, msg.content);
+    });
+  }
+
+  if (API.onAiStreamDone) {
+    API.onAiStreamDone(({ requestId, aborted }) => {
+      if (requestId !== aiStreamingRequestId) return;
+      const msg = aiMessages.find((m) => m.id === aiStreamingMsgId);
+      if (msg && aborted && !msg.content) {
+        msg.content = '_Stopped._';
+      }
+      aiStreamingRequestId = null;
+      aiStreamingMsgId = null;
+      renderAiMessages();
+      syncAiComposerButtons();
+    });
+  }
+
+  if (API.onAiStreamError) {
+    API.onAiStreamError(({ requestId, error }) => {
+      if (requestId !== aiStreamingRequestId) return;
+      const msg = aiMessages.find((m) => m.id === aiStreamingMsgId);
+      if (msg) {
+        msg.content = error || 'AI request failed.';
+        msg.error = true;
+      }
+      aiStreamingRequestId = null;
+      aiStreamingMsgId = null;
+      renderAiMessages();
+      syncAiComposerButtons();
+    });
+  }
+}
+
 // canGoBack()/canGoForward() have no change event, so poll them. Cheap.
 setInterval(syncToolbar, 400);
 
@@ -2991,6 +3819,7 @@ setInterval(syncToolbar, 400);
       syncCastButton();
     } catch {}
   }
+  await initAiAssistant();
   setEngine(engineId);
   createTab(homeUrl());
   urlInput.focus();

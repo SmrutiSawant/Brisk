@@ -104,4 +104,21 @@ contextBridge.exposeInMainWorld('browserAPI', {
   onCastDevicesChanged: (callback) => {
     ipcRenderer.on('cast-devices-changed', (_event, devices) => callback(devices));
   },
+
+  // --- AI Assistant ---
+  getAiConfig: () => ipcRenderer.invoke('ai-get-config'),
+  saveAiConfig: (patch) => ipcRenderer.invoke('ai-save-config', patch),
+  sendAiMessage: (payload) => ipcRenderer.invoke('ai-send-message', payload),
+  abortAiRequest: (requestId) => ipcRenderer.send('ai-abort', requestId),
+  testAiConnection: () => ipcRenderer.invoke('ai-test-connection'),
+  listAiModels: () => ipcRenderer.invoke('ai-list-models'),
+  onAiStreamChunk: (callback) => {
+    ipcRenderer.on('ai-stream-chunk', (_event, payload) => callback(payload));
+  },
+  onAiStreamDone: (callback) => {
+    ipcRenderer.on('ai-stream-done', (_event, payload) => callback(payload));
+  },
+  onAiStreamError: (callback) => {
+    ipcRenderer.on('ai-stream-error', (_event, payload) => callback(payload));
+  },
 });

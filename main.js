@@ -18,6 +18,7 @@ const {
 const { createExtensionManager } = require('./extensions');
 const { createBookmarkManager } = require('./bookmarks');
 const { createCastManager } = require('./cast');
+const { createAiManager } = require('./ai');
 
 // --- Chromium switches. Must be set before the app is ready. ---
 
@@ -453,6 +454,41 @@ ipcMain.on('set-cast-active-tab', (event, info) => {
 });
 
 // ---------------------------------------------------------------------------
+// AI Assistant
+// ---------------------------------------------------------------------------
+let aiManager = null;
+
+ipcMain.handle('ai-get-config', (event) => {
+  if (!fromUI(event) || !aiManager) return null;
+  return aiManager.getPublicConfig();
+});
+
+ipcMain.handle('ai-save-config', (event, patch) => {
+  if (!fromUI(event) || !aiManager) return null;
+  return aiManager.saveConfig(patch);
+});
+
+ipcMain.handle('ai-send-message', async (event, payload) => {
+  if (!fromUI(event) || !aiManager || !payload) return { ok: false, error: 'AI unavailable' };
+  return await aiManager.sendMessage(payload);
+});
+
+ipcMain.on('ai-abort', (event, requestId) => {
+  if (!fromUI(event) || !aiManager || typeof requestId !== 'string') return;
+  aiManager.abortRequest(requestId);
+});
+
+ipcMain.handle('ai-test-connection', async (event) => {
+  if (!fromUI(event) || !aiManager) return { ok: false, message: 'AI unavailable' };
+  return await aiManager.testConnection();
+});
+
+ipcMain.handle('ai-list-models', async (event) => {
+  if (!fromUI(event) || !aiManager) return { ok: false, models: [] };
+  return await aiManager.listModels();
+});
+
+// ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
 
@@ -566,7 +602,7 @@ function createWindow() {
 // main window has to be given focus first, or the keystroke lands in a page
 // that is no longer in front.
 
-const FOCUS_UI = new Set(['new-tab', 'new-private-tab', 'focus-omnibox', 'toggle-bookmark', 'toggle-cast']);
+const FOCUS_UI = new Set(['new-tab', 'new-private-tab', 'focus-omnibox', 'toggle-bookmark', 'toggle-cast', 'toggle-ai']);
 
 function matchShortcut(input) {
   const ctrl = input.control || input.meta;
@@ -581,6 +617,7 @@ function matchShortcut(input) {
     if (key === 'd') return { action: 'toggle-bookmark' };
     if (key === 'b' && input.shift) return { action: 'toggle-bookmarks-bar' };
     if (key === 'k' && input.shift) return { action: 'toggle-cast' };
+    if (key === 'a' && input.shift) return { action: 'toggle-ai' };
     if (key === 'tab') return { action: 'cycle-tab', step: input.shift ? -1 : 1 };
     if (key === 'delete' && input.shift) return { action: 'clear-data' };
   }
@@ -589,6 +626,7 @@ function matchShortcut(input) {
     if (key === 'arrowleft') return { action: 'back' };
     if (key === 'arrowright') return { action: 'forward' };
     if (key === 'c') return { action: 'toggle-cast' };
+    if (key === 'a') return { action: 'toggle-ai' };
   }
 
   return null;
@@ -834,6 +872,11 @@ app.whenReady().then(async () => {
       return all.find((w) => !w.isDestroyed() && w.getType() === 'webview') || null;
     },
     getMainWindow: () => mainWindow,
+    userDataPath: app.getPath('userData'),
+    notify: send,
+  });
+
+  aiManager = createAiManager({
     userDataPath: app.getPath('userData'),
     notify: send,
   });
