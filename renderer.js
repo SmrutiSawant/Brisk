@@ -3797,13 +3797,54 @@ async function initAiAssistant() {
 }
 
 // --- In-browser DevTools panel ---
+const mainPane = document.getElementById('main-pane');
 const devtoolsPanel = document.getElementById('devtools-panel');
 const devtoolsBody = document.getElementById('devtools-body');
 const devtoolsResizer = document.getElementById('devtools-resizer');
+const devtoolsDockbar = document.getElementById('devtools-dockbar');
+const devtoolsDockToggle = document.getElementById('devtools-dock-toggle');
+const devtoolsCloseBtn = document.getElementById('devtools-close');
+const DEVTOOLS_DOCK_KEY = 'brisk:devtools-dock';
+let devtoolsDock = 'right';
+try {
+  if (localStorage.getItem(DEVTOOLS_DOCK_KEY) === 'bottom') devtoolsDock = 'bottom';
+} catch {}
+let devtoolsWidth = 420;
+let devtoolsHeight = 280;
 let devtoolsTargetId = null;
 let devtoolsView = null;
 let devtoolsReady = false;
 let devtoolsPendingInspect = null;
+
+function applyDevToolsDock(side) {
+  devtoolsDock = side === 'bottom' ? 'bottom' : 'right';
+  try {
+    localStorage.setItem(DEVTOOLS_DOCK_KEY, devtoolsDock);
+  } catch {}
+  if (mainPane) {
+    mainPane.classList.toggle('devtools-bottom', devtoolsDock === 'bottom');
+  }
+  if (devtoolsPanel) {
+    if (devtoolsDock === 'bottom') {
+      devtoolsPanel.style.width = '';
+      devtoolsPanel.style.flex = `0 0 ${devtoolsHeight}px`;
+      devtoolsPanel.style.height = `${devtoolsHeight}px`;
+    } else {
+      devtoolsPanel.style.height = '';
+      devtoolsPanel.style.flex = `0 0 ${devtoolsWidth}px`;
+      devtoolsPanel.style.width = `${devtoolsWidth}px`;
+    }
+  }
+  if (devtoolsDockToggle) {
+    const isBottom = devtoolsDock === 'bottom';
+    devtoolsDockToggle.title = isBottom ? 'Dock to right' : 'Dock to bottom';
+    devtoolsDockToggle.innerHTML = isBottom
+      ? '<svg viewBox="0 0 16 16"><path d="M2 2h12v12H2V2zm1 1v10h6V3H3z"/></svg>'
+      : '<svg viewBox="0 0 16 16"><path d="M2 2h12v12H2V2zm1 1v6h10V3H3z"/></svg>';
+  }
+}
+
+applyDevToolsDock(devtoolsDock);
 
 function closeDevToolsPanel(fromMainEvent = false) {
   if (!fromMainEvent && devtoolsTargetId != null && API.closeDevTools) {
@@ -3861,32 +3902,88 @@ function openDevToolsPanel(targetId, x, y) {
   devtoolsBody.appendChild(wv);
 }
 
+if (devtoolsDockToggle) {
+  devtoolsDockToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    applyDevToolsDock(devtoolsDock === 'bottom' ? 'right' : 'bottom');
+  });
+}
+
+if (devtoolsCloseBtn) {
+  devtoolsCloseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeDevToolsPanel();
+  });
+}
+
+if (devtoolsDockbar && mainPane) {
+  let draggingDock = false;
+
+  devtoolsDockbar.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    draggingDock = true;
+    document.body.classList.add('devtools-dragging');
+    document.body.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!draggingDock) return;
+    const rect = mainPane.getBoundingClientRect();
+    const distBottom = rect.bottom - e.clientY;
+    const distRight = rect.right - e.clientX;
+    const nextDock = distBottom < rect.height * 0.35 || distBottom < distRight ? 'bottom' : 'right';
+    if (nextDock !== devtoolsDock) {
+      applyDevToolsDock(nextDock);
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!draggingDock) return;
+    draggingDock = false;
+    document.body.classList.remove('devtools-dragging');
+    document.body.style.cursor = '';
+  });
+}
+
 if (devtoolsResizer && devtoolsPanel) {
   let resizing = false;
-  let startX = 0;
-  let startWidth = 0;
+  let startPos = 0;
+  let startSize = 0;
 
   devtoolsResizer.addEventListener('mousedown', (e) => {
     e.preventDefault();
     resizing = true;
-    startX = e.clientX;
-    startWidth = devtoolsPanel.getBoundingClientRect().width;
+    const rect = devtoolsPanel.getBoundingClientRect();
+    startPos = devtoolsDock === 'bottom' ? e.clientY : e.clientX;
+    startSize = devtoolsDock === 'bottom' ? rect.height : rect.width;
     devtoolsResizer.classList.add('dragging');
-    document.body.style.cursor = 'ew-resize';
+    document.body.classList.add('devtools-dragging');
+    document.body.style.cursor = devtoolsDock === 'bottom' ? 'ns-resize' : 'ew-resize';
   });
 
   window.addEventListener('mousemove', (e) => {
     if (!resizing) return;
-    const maxW = Math.floor(window.innerWidth * 0.7);
-    const nextW = Math.max(280, Math.min(maxW, startWidth + (startX - e.clientX)));
-    devtoolsPanel.style.flex = `0 0 ${nextW}px`;
-    devtoolsPanel.style.width = `${nextW}px`;
+    if (devtoolsDock === 'bottom') {
+      const maxH = Math.floor(window.innerHeight * 0.7);
+      const nextH = Math.max(180, Math.min(maxH, startSize + (startPos - e.clientY)));
+      devtoolsHeight = nextH;
+      devtoolsPanel.style.flex = `0 0 ${nextH}px`;
+      devtoolsPanel.style.height = `${nextH}px`;
+    } else {
+      const maxW = Math.floor(window.innerWidth * 0.7);
+      const nextW = Math.max(280, Math.min(maxW, startSize + (startPos - e.clientX)));
+      devtoolsWidth = nextW;
+      devtoolsPanel.style.flex = `0 0 ${nextW}px`;
+      devtoolsPanel.style.width = `${nextW}px`;
+    }
   });
 
   window.addEventListener('mouseup', () => {
     if (!resizing) return;
     resizing = false;
     devtoolsResizer.classList.remove('dragging');
+    document.body.classList.remove('devtools-dragging');
     document.body.style.cursor = '';
   });
 }

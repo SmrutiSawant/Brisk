@@ -2010,6 +2010,23 @@
     align-items: stretch;
   }
 
+  #main-pane {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    position: relative;
+  }
+  #main-pane.devtools-bottom {
+    flex-direction: column;
+  }
+
+  body.devtools-dragging webview {
+    pointer-events: none;
+  }
+
   #devtools-panel {
     display: none;
     position: relative;
@@ -2029,6 +2046,70 @@
     display: flex;
     animation: popIn 140ms var(--ease);
   }
+  #main-pane.devtools-bottom #devtools-panel {
+    flex: 0 0 280px;
+    width: auto;
+    max-width: none;
+    min-width: 0;
+    height: 280px;
+    min-height: 180px;
+    max-height: 70vh;
+    margin: 0 8px 8px;
+  }
+  #devtools-dockbar {
+    height: 18px;
+    flex: 0 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    background: var(--toolbar-bg);
+    border-bottom: 1px solid var(--border);
+    cursor: grab;
+    user-select: none;
+  }
+  #devtools-dockbar:active {
+    cursor: grabbing;
+  }
+  .devtools-grip {
+    width: 28px;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(0,0,0,.2);
+    margin: 0 auto;
+  }
+  .devtools-actions {
+    position: absolute;
+    right: 6px;
+    top: 1px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  #devtools-dock-toggle,
+  #devtools-close {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-dim);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  #devtools-dock-toggle:hover,
+  #devtools-close:hover {
+    background: var(--pill-hover);
+    color: var(--text);
+  }
+  #devtools-dock-toggle svg,
+  #devtools-close svg {
+    width: 11px;
+    height: 11px;
+    fill: currentColor;
+  }
   #devtools-resizer {
     position: absolute;
     left: 0;
@@ -2037,6 +2118,15 @@
     width: 5px;
     cursor: ew-resize;
     z-index: 5;
+  }
+  #main-pane.devtools-bottom #devtools-resizer {
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: auto;
+    width: auto;
+    height: 5px;
+    cursor: ns-resize;
   }
   #devtools-resizer:hover,
   #devtools-resizer.dragging {
@@ -2615,25 +2705,38 @@
     </div>
 
     <div id="workspace">
-      <div id="views">
-        <!-- Shown only when an HTTPS upgrade failed because the site has no
-             HTTPS at all. Built here rather than in JS so it can't be missing
-             at the moment it's needed. -->
-        <div id="insecurebar">
-          <svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
-          <div class="msg">
-            <b>This site has no HTTPS</b>
-            <small id="insecuredetail">Anyone on the network can read and change what you send.</small>
+      <div id="main-pane">
+        <div id="views">
+          <!-- Shown only when an HTTPS upgrade failed because the site has no
+               HTTPS at all. Built here rather than in JS so it can't be missing
+               at the moment it's needed. -->
+          <div id="insecurebar">
+            <svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+            <div class="msg">
+              <b>This site has no HTTPS</b>
+              <small id="insecuredetail">Anyone on the network can read and change what you send.</small>
+            </div>
+            <button id="insecureback" class="primary">Go back</button>
+            <button id="insecurego">Continue anyway</button>
           </div>
-          <button id="insecureback" class="primary">Go back</button>
-          <button id="insecurego">Continue anyway</button>
         </div>
-      </div>
 
-      <aside id="devtools-panel" aria-label="Developer Tools">
-        <div id="devtools-resizer" title="Resize Developer Tools"></div>
-        <div id="devtools-body"></div>
-      </aside>
+        <aside id="devtools-panel" aria-label="Developer Tools">
+          <div id="devtools-resizer" title="Resize Developer Tools"></div>
+          <div id="devtools-dockbar" title="Drag to dock right or bottom">
+            <div class="devtools-grip"></div>
+            <div class="devtools-actions">
+              <button id="devtools-dock-toggle" type="button" title="Dock to bottom" aria-label="Toggle dock position">
+                <svg viewBox="0 0 16 16"><path d="M2 2h12v12H2V2zm1 1v6h10V3H3z"/></svg>
+              </button>
+              <button id="devtools-close" type="button" title="Close Developer Tools" aria-label="Close Developer Tools">
+                <svg viewBox="0 0 16 16"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="devtools-body"></div>
+        </aside>
+      </div>
 
       <aside id="aisidebar" aria-label="AI Assistant"></aside>
     </div>
