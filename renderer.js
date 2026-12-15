@@ -622,6 +622,14 @@ function closeTab(id) {
     if (closedTabs.length > 10) closedTabs.shift();
   }
 
+  if (devtoolsTargetId != null) {
+    try {
+      if (tab.webview && tab.webview.getWebContentsId() === devtoolsTargetId) {
+        closeDevToolsPanel(true);
+      }
+    } catch {}
+  }
+
   tab.el.remove();
   tab.wrap.remove();
 
@@ -3786,6 +3794,125 @@ async function initAiAssistant() {
       syncAiComposerButtons();
     });
   }
+}
+
+// --- In-browser DevTools panel ---
+const devtoolsPanel = document.getElementById('devtools-panel');
+const devtoolsBody = document.getElementById('devtools-body');
+const devtoolsResizer = document.getElementById('devtools-resizer');
+let devtoolsTargetId = null;
+let devtoolsView = null;
+let devtoolsReady = false;
+let devtoolsPendingInspect = null;
+
+function closeDevToolsPanel(fromMainEvent = false) {
+  if (!fromMainEvent && devtoolsTargetId != null && API.closeDevTools) {
+    API.closeDevTools(devtoolsTargetId);
+  }
+  devtoolsTargetId = null;
+  devtoolsView = null;
+  devtoolsReady = false;
+  devtoolsPendingInspect = null;
+  if (devtoolsBody) devtoolsBody.replaceChildren();
+  if (devtoolsPanel) devtoolsPanel.classList.remove('open');
+}
+
+function openDevToolsPanel(targetId, x, y) {
+  if (!devtoolsPanel || !devtoolsBody || !API.attachDevTools) return;
+
+  if (devtoolsTargetId === targetId && devtoolsView && devtoolsReady) {
+    API.attachDevTools({
+      targetId,
+      devtoolsId: devtoolsView.getWebContentsId(),
+      x,
+      y,
+    });
+    return;
+  }
+
+  if (devtoolsTargetId != null && devtoolsTargetId !== targetId && API.closeDevTools) {
+    API.closeDevTools(devtoolsTargetId);
+  }
+
+  devtoolsTargetId = targetId;
+  devtoolsReady = false;
+  devtoolsPendingInspect = { targetId, x, y };
+  devtoolsBody.replaceChildren();
+  devtoolsPanel.classList.add('open');
+
+  const wv = document.createElement('webview');
+  wv.setAttribute('src', 'about:blank');
+  devtoolsView = wv;
+
+  wv.addEventListener('dom-ready', () => {
+    if (devtoolsView !== wv) return;
+    devtoolsReady = true;
+    const req = devtoolsPendingInspect;
+    devtoolsPendingInspect = null;
+    if (!req) return;
+    API.attachDevTools({
+      targetId: req.targetId,
+      devtoolsId: wv.getWebContentsId(),
+      x: req.x,
+      y: req.y,
+    });
+  }, { once: true });
+
+  devtoolsBody.appendChild(wv);
+}
+
+if (devtoolsResizer && devtoolsPanel) {
+  let resizing = false;
+  let startX = 0;
+  let startWidth = 0;
+
+  devtoolsResizer.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    resizing = true;
+    startX = e.clientX;
+    startWidth = devtoolsPanel.getBoundingClientRect().width;
+    devtoolsResizer.classList.add('dragging');
+    document.body.style.cursor = 'ew-resize';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!resizing) return;
+    const maxW = Math.floor(window.innerWidth * 0.7);
+    const nextW = Math.max(280, Math.min(maxW, startWidth + (startX - e.clientX)));
+    devtoolsPanel.style.flex = `0 0 ${nextW}px`;
+    devtoolsPanel.style.width = `${nextW}px`;
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (!resizing) return;
+    resizing = false;
+    devtoolsResizer.classList.remove('dragging');
+    document.body.style.cursor = '';
+  });
+}
+
+if (API.onOpenDevTools) {
+  API.onOpenDevTools(({ targetId, x, y }) => {
+    openDevToolsPanel(targetId, x, y);
+  });
+}
+
+if (API.onToggleDevTools) {
+  API.onToggleDevTools(({ targetId }) => {
+    if (devtoolsPanel && devtoolsPanel.classList.contains('open') && devtoolsTargetId === targetId) {
+      closeDevToolsPanel();
+    } else {
+      openDevToolsPanel(targetId);
+    }
+  });
+}
+
+if (API.onDevToolsClosed) {
+  API.onDevToolsClosed(({ targetId }) => {
+    if (devtoolsTargetId === targetId) {
+      closeDevToolsPanel(true);
+    }
+  });
 }
 
 // canGoBack()/canGoForward() have no change event, so poll them. Cheap.

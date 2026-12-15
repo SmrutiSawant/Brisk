@@ -121,4 +121,17 @@ contextBridge.exposeInMainWorld('browserAPI', {
   onAiStreamError: (callback) => {
     ipcRenderer.on('ai-stream-error', (_event, payload) => callback(payload));
   },
+
+  // --- In-browser DevTools ---
+  attachDevTools: (payload) => ipcRenderer.invoke('attach-devtools', payload),
+  closeDevTools: (targetId) => ipcRenderer.send('close-devtools', targetId),
+  onOpenDevTools: (callback) => {
+    ipcRenderer.on('open-devtools', (_event, payload) => callback(payload));
+  },
+  onToggleDevTools: (callback) => {
+    ipcRenderer.on('toggle-devtools', (_event, payload) => callback(payload));
+  },
+  onDevToolsClosed: (callback) => {
+    ipcRenderer.on('devtools-closed', (_event, payload) => callback(payload));
+  },
 });

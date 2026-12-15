@@ -5,7 +5,7 @@
 // Everything that touches user data lives in privacy.js. This file wires it
 // up, owns the window, and enforces the boundaries around the <webview>s.
 
-const { app, BrowserWindow, shell, screen, session, ipcMain, nativeTheme, dialog, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, shell, screen, session, ipcMain, nativeTheme, dialog, Menu, clipboard, webContents } = require('electron');
 const path = require('path');
 const { fileURLToPath } = require('url');
 
@@ -488,6 +488,48 @@ ipcMain.handle('ai-list-models', async (event) => {
   return await aiManager.listModels();
 });
 
+// --- In-browser DevTools docking for <webview> tabs ---
+const devtoolsWebContentsIds = new Set();
+const devtoolsClosedHooked = new WeakSet();
+
+ipcMain.handle('attach-devtools', (event, payload) => {
+  if (!fromUI(event)) return false;
+  const { targetId, devtoolsId, x, y } = payload || {};
+  const target = webContents.fromId(targetId);
+  const devtools = webContents.fromId(devtoolsId);
+  if (!target || target.isDestroyed() || !devtools || devtools.isDestroyed()) return false;
+
+  devtoolsWebContentsIds.add(devtoolsId);
+  devtools.once('destroyed', () => devtoolsWebContentsIds.delete(devtoolsId));
+
+  if (!devtoolsClosedHooked.has(target)) {
+    devtoolsClosedHooked.add(target);
+    target.on('devtools-closed', () => {
+      const ownerWin = windowForContents(target);
+      if (ownerWin && !ownerWin.isDestroyed()) {
+        ownerWin.webContents.send('devtools-closed', { targetId: target.id });
+      }
+    });
+  }
+
+  target.setDevToolsWebContents(devtools);
+  if (!target.isDevToolsOpened()) {
+    target.openDevTools();
+  }
+  if (typeof x === 'number' && typeof y === 'number') {
+    target.inspectElement(x, y);
+  }
+  return true;
+});
+
+ipcMain.on('close-devtools', (event, targetId) => {
+  if (!fromUI(event)) return;
+  const target = webContents.fromId(targetId);
+  if (target && !target.isDestroyed() && target.isDevToolsOpened()) {
+    target.closeDevTools();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
@@ -722,8 +764,15 @@ app.on('web-contents-created', (_event, contents) => {
 
     if (input.key === 'F12') {
       event.preventDefault();
-      if (contents.isDevToolsOpened()) contents.closeDevTools();
-      else contents.openDevTools();
+      if (contents.getType() === 'webview') {
+        const owner = windowForContents(contents);
+        if (owner && !owner.isDestroyed()) {
+          owner.webContents.send('toggle-devtools', { targetId: contents.id });
+        }
+      } else {
+        if (contents.isDevToolsOpened()) contents.closeDevTools();
+        else contents.openDevTools({ mode: 'right' });
+      }
     }
 
     // F11 works from anywhere, including with focus inside a page.
@@ -794,8 +843,17 @@ app.on('web-contents-created', (_event, contents) => {
     template.push({
       label: 'Inspect',
       click: () => {
-        contents.inspectElement(params.x, params.y);
-        if (contents.isDevToolsOpened()) {
+        if (isWebview) {
+          ownerWin.webContents.send('open-devtools', {
+            targetId: contents.id,
+            x: params.x,
+            y: params.y,
+          });
+        } else {
+          if (!contents.isDevToolsOpened()) {
+            contents.openDevTools({ mode: 'right' });
+          }
+          contents.inspectElement(params.x, params.y);
           contents.devToolsWebContents?.focus();
         }
       },
@@ -818,6 +876,9 @@ app.on('web-contents-created', (_event, contents) => {
 
   // --- Navigation guard: scheme allowlist plus the HTTPS upgrade. ---
   const guard = (event, url) => {
+    if (devtoolsWebContentsIds.has(contents.id) && url.startsWith('devtools://')) {
+      return;
+    }
     if (!schemeAllowed(url)) {
       event.preventDefault();
       console.warn('[privacy] blocked navigation to', url.slice(0, 120));
