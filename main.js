@@ -5,7 +5,7 @@
 // Everything that touches user data lives in privacy.js. This file wires it
 // up, owns the window, and enforces the boundaries around the <webview>s.
 
-const { app, BrowserWindow, shell, screen, session, ipcMain, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, shell, screen, session, ipcMain, nativeTheme, dialog, Menu, clipboard } = require('electron');
 const path = require('path');
 const { fileURLToPath } = require('url');
 
@@ -748,6 +748,60 @@ app.on('web-contents-created', (_event, contents) => {
 
     if (FOCUS_UI.has(hit.action)) ownerWin.webContents.focus();
     ownerWin.webContents.send('shortcut', hit);
+  });
+
+  contents.on('context-menu', (_event, params) => {
+    const ownerWin = windowForContents(contents);
+    if (!ownerWin || ownerWin.isDestroyed()) return;
+
+    const template = [];
+    const isWebview = contents.getType() === 'webview';
+
+    if (isWebview) {
+      const nav = contents.navigationHistory;
+      const canBack = nav ? nav.canGoBack() : contents.canGoBack();
+      const canForward = nav ? nav.canGoForward() : contents.canGoForward();
+      template.push(
+        { label: 'Back', enabled: canBack, click: () => (nav ? nav.goBack() : contents.goBack()) },
+        { label: 'Forward', enabled: canForward, click: () => (nav ? nav.goForward() : contents.goForward()) },
+        { label: 'Reload', click: () => contents.reload() },
+        { type: 'separator' }
+      );
+    }
+
+    if (params.linkURL) {
+      template.push(
+        { label: 'Copy link address', click: () => clipboard.writeText(params.linkURL) },
+        { type: 'separator' }
+      );
+    }
+
+    if (params.isEditable) {
+      template.push(
+        { role: 'cut', enabled: params.editFlags.canCut },
+        { role: 'copy', enabled: params.editFlags.canCopy },
+        { role: 'paste', enabled: params.editFlags.canPaste },
+        { role: 'selectAll', enabled: params.editFlags.canSelectAll },
+        { type: 'separator' }
+      );
+    } else if (params.selectionText) {
+      template.push(
+        { role: 'copy' },
+        { type: 'separator' }
+      );
+    }
+
+    template.push({
+      label: 'Inspect',
+      click: () => {
+        contents.inspectElement(params.x, params.y);
+        if (contents.isDevToolsOpened()) {
+          contents.devToolsWebContents?.focus();
+        }
+      },
+    });
+
+    Menu.buildFromTemplate(template).popup({ window: ownerWin });
   });
 
   if (contents.getType() !== 'webview') return;
